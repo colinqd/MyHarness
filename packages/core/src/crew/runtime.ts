@@ -5,7 +5,6 @@ import type { HarnessConfig } from "../config.js";
 import { HarnessError } from "../errors.js";
 import { PermissionEngine } from "../permissions/engine.js";
 import { JsonlAuditSink } from "../permissions/audit.js";
-import { JsonlAuditSink } from "../permissions/audit.js";
 import { createSafetyPolicy } from "../permissions/safety.js";
 import { loadToolRules } from "../permissions/rules.js";
 import type { SessionEventInput } from "../session/event-log.js";
