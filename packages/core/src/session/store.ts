@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { addCost, EMPTY_COST, tokensOf, type CostInfo } from "../cost.js";
@@ -16,6 +16,7 @@ import {
   type SessionEventInput,
   type SessionStartEvent,
 } from "./event-log.js";
+import { migrateSessionEvents } from "./migrations.js";
 
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -145,14 +146,39 @@ export class SessionStore {
   resume(id: string): Session {
     const path = this.pathFor(id);
     if (!existsSync(path)) throw new HarnessError(`session not found: ${id}`, "session_not_found");
-    const { events, skippedLines } = parseSessionFile(readFileSync(path, "utf8"));
-    if (events.length === 0 || !isSessionStart(events[0]!)) {
+    const raw = readFileSync(path, "utf8");
+    const parsed = parseSessionFile(raw);
+    if (parsed.events.length === 0 || !isSessionStart(parsed.events[0]!)) {
       throw new HarnessError(`session log has no session header: ${id}`, "session_corrupt");
     }
-    if (skippedLines > 0) {
-      process.emitWarning(`session ${id}: skipped ${skippedLines} malformed log lines`);
+    if (parsed.skippedLines > 0) {
+      process.emitWarning(`session ${id}: skipped ${parsed.skippedLines} malformed log lines`);
     }
-    return new Session(id, path, events);
+
+    const migration = migrateSessionEvents(parsed.events);
+    if (migration.migrated && parsed.skippedLines === 0) {
+      this.persistMigration(path, raw, migration.events, migration.fromVersion);
+    } else if (migration.migrated && parsed.skippedLines > 0) {
+      process.emitWarning(`session ${id}: migration applied in memory but not persisted because malformed lines must be preserved`);
+    }
+    return new Session(id, path, migration.events);
+  }
+
+  private persistMigration(path: string, original: string, events: SessionEvent[], fromVersion: number): void {
+    const backupPath = `${path}.v${fromVersion}.bak`;
+    const temporaryPath = `${path}.migrate-${randomBytes(4).toString("hex")}`;
+    try {
+      if (!existsSync(backupPath)) copyFileSync(path, backupPath);
+      const migrated = events.map((event) => JSON.stringify(event)).join("\\n") + "\\n";
+      writeFileSync(temporaryPath, migrated, { flag: "wx" });
+      renameSync(temporaryPath, path);
+    } catch (error) {
+      try { unlinkSync(temporaryPath); } catch { /* no temporary file to clean */ }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new HarnessError(`could not persist session migration: ${message}`, "session_migration_write");
+    }
+    // Keep the original string referenced until the atomic replacement succeeds.
+    void original;
   }
 
   fork(id: string, upToSeq?: number): Session {
