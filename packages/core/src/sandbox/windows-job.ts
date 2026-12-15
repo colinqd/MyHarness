@@ -76,14 +76,14 @@ public static class HarnessJobRunner {
 
       string shell = Environment.GetEnvironmentVariable("ComSpec");
       if (String.IsNullOrEmpty(shell)) shell = "cmd.exe";
-      string line = "\"" + shell + "\" /d /c " + command;
+      string line = "/d /c " + command;
       STARTUPINFO si = new STARTUPINFO();
       si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
       si.dwFlags = 0x00000100;
       si.hStdInput = GetStdHandle(-10);
       si.hStdOutput = GetStdHandle(-11);
       si.hStdError = GetStdHandle(-12);
-      if (!CreateProcess(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x00000004 | 0x08000000, IntPtr.Zero, cwd, ref si, out pi)) { int error = Marshal.GetLastWin32Error(); Console.Error.WriteLine("CreateProcess failed: " + error); return error; }
+      if (!CreateProcess(shell, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x00000004 | 0x08000000, IntPtr.Zero, cwd, ref si, out pi)) { int error = Marshal.GetLastWin32Error(); Console.Error.WriteLine("CreateProcess failed: " + error); return error; }
       if (!AssignProcessToJobObject(job, pi.hProcess)) {
         uint error = (uint)Marshal.GetLastWin32Error();
         Console.Error.WriteLine("AssignProcessToJobObject failed: " + error);
