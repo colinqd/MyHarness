@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ThreadRuntime, type TaskInput } from "@harness/core";
@@ -60,6 +60,31 @@ describe("thread workspace snapshots", () => {
       expect(snapshot.snapshotHash).toMatch(/^[a-f0-9]{64}$/);
       expect(snapshot.sourceCommit).toMatch(/^[a-f0-9]{40}$/);
     }
+  });
+
+  it("rejects symlinked source path components and falls back without following them", () => {
+    workspace = createWorkspace();
+    initRepository(workspace.dir);
+    const originalDir = join(workspace.dir, "nested");
+    mkdirSync(originalDir);
+    writeFileSync(join(originalDir, "tracked.txt"), "safe content\n", "utf8");
+    execFileSync("git", ["add", "nested/tracked.txt"], { cwd: workspace.dir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "add nested file"], { cwd: workspace.dir, stdio: "ignore" });
+
+    const movedDir = join(workspace.dir, "real-nested");
+    renameSync(originalDir, movedDir);
+    try {
+      symlinkSync(movedDir, originalDir, process.platform === "win32" ? "junction" : "dir");
+    } catch {
+      // Some Windows runners disallow creating symlinks; the Linux matrix exercises this case.
+      return;
+    }
+
+    const runtime = new ThreadRuntime({ workspaceRoot: workspace.dir });
+    const thread = runtime.createThread({ title: "symlink path rejection", task });
+    expect(thread.startEvent()?.workspaceKind).toBe("directory");
+    expect(thread.events.find((event) => event.type === "workspace_fallback")?.type).toBe("workspace_fallback");
+    expect(readFileSync(join(movedDir, "tracked.txt"), "utf8")).toBe("safe content\n");
   });
 
   it("snapshots a parent thread's dirty state into its child instead of using root HEAD", () => {
