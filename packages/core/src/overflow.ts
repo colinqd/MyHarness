@@ -84,7 +84,7 @@ export function pruneOverflowDirectory(
       return emptyResult("overflow directory is not a real directory");
     }
     const realDirectory = resolve(realpathSync.native(directory));
-    if (!isInside(root, realDirectory) || normalizePath(realDirectory) !== normalizePath(directory)) {
+    if (normalizePath(realDirectory) !== normalizePath(directory)) {
       return emptyResult("overflow directory resolves outside its expected workspace path");
     }
   } catch (error) {
