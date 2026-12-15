@@ -23,6 +23,15 @@
 - Future unsupported format versions fail closed rather than being interpreted as the current schema.
 - Linux and Windows CI cover migration, backup preservation, and future-version rejection.
 
+## 2026-12-15 — Overflow spill retention
+
+- Add per-session overflow cleanup before each agent turn.
+- Remove regular spill files older than 30 days.
+- Enforce a per-session soft quota of 100 MiB / 1,000 files and prune oldest files back to 80 MiB / 800 files.
+- Refuse symlinked overflow directories; never recurse into directories or follow symlink files.
+- Cleanup failures are warnings and do not block agent execution.
+- Linux Node 22/24 and Windows Node 24 tests cover age retention, byte quotas, and symlink boundaries.
+
 ## M0 — 可运行骨架（已完成，2026-12-12）
 
 **目标**：一次用户请求能经过模型、工具、权限、日志完整跑通，并能在无网络/无密钥环境验证。
@@ -108,7 +117,8 @@ pnpm test   # 47 tests
 - 只读工具并行；写工具/bash 串行；事件顺序稳定。
 - 工作区快照：fork/回放可复现文件状态；overflow 清理策略。
 - **已完成**：会话 schema 迁移器（legacy v0 → v1，原文件备份、原子替换、未来版本拒绝）。
-- **仍待完成**：日志压缩/归档；多代理写入冲突检测与预算传播。
+- **已完成**：当前会话溢出文件的按会话保留策略（30 天、100 MiB/1,000 文件硬上限，80 MiB/800 文件回收目标；符号链接不跟随）。
+- **仍待完成**：历史会话日志压缩/归档；多代理写入冲突检测与预算传播。
 
 **边界与风险**：
 
