@@ -59,7 +59,7 @@ public static class HarnessJobRunner {
 
   public static int Run(string command, string cwd, int cpuSeconds, int memoryMb, int processLimit) {
     IntPtr job = CreateJobObject(IntPtr.Zero, null);
-    if (job == IntPtr.Zero) return Marshal.GetLastWin32Error();
+    if (job == IntPtr.Zero) { int error = Marshal.GetLastWin32Error(); Console.Error.WriteLine("CreateJobObject failed: " + error); return error; }
     PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
     try {
       EXTENDED_LIMIT limits = new EXTENDED_LIMIT();
@@ -71,25 +71,31 @@ public static class HarnessJobRunner {
       IntPtr ptr = Marshal.AllocHGlobal(size);
       try {
         Marshal.StructureToPtr(limits, ptr, false);
-        if (!SetInformationJobObject(job, 9, ptr, (uint)size)) return Marshal.GetLastWin32Error();
+        if (!SetInformationJobObject(job, 9, ptr, (uint)size)) { int error = Marshal.GetLastWin32Error(); Console.Error.WriteLine("SetInformationJobObject failed: " + error); return error; }
       } finally { Marshal.FreeHGlobal(ptr); }
 
       string shell = Environment.GetEnvironmentVariable("ComSpec");
       if (String.IsNullOrEmpty(shell)) shell = "cmd.exe";
-      string line = "\"" + shell + "\" /d /s /c \"" + command + "\"";
+      string line = "\"" + shell + "\" /d /s /c \"\"" + command + "\"\"";
       STARTUPINFO si = new STARTUPINFO();
       si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
       si.dwFlags = 0x00000100;
       si.hStdInput = GetStdHandle(-10);
       si.hStdOutput = GetStdHandle(-11);
       si.hStdError = GetStdHandle(-12);
-      if (!CreateProcess(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x00000004 | 0x08000000, IntPtr.Zero, cwd, ref si, out pi)) return Marshal.GetLastWin32Error();
+      if (!CreateProcess(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x00000004 | 0x08000000, IntPtr.Zero, cwd, ref si, out pi)) { int error = Marshal.GetLastWin32Error(); Console.Error.WriteLine("CreateProcess failed: " + error); return error; }
       if (!AssignProcessToJobObject(job, pi.hProcess)) {
         uint error = (uint)Marshal.GetLastWin32Error();
+        Console.Error.WriteLine("AssignProcessToJobObject failed: " + error);
         TerminateProcess(pi.hProcess, 125);
         return (int)error;
       }
-      ResumeThread(pi.hThread);
+      if (ResumeThread(pi.hThread) == 0xFFFFFFFF) {
+        int error = Marshal.GetLastWin32Error();
+        Console.Error.WriteLine("ResumeThread failed: " + error);
+        TerminateProcess(pi.hProcess, 125);
+        return error;
+      }
       WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
       uint exitCode;
       if (!GetExitCodeProcess(pi.hProcess, out exitCode)) return Marshal.GetLastWin32Error();
