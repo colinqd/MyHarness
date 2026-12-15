@@ -16,7 +16,6 @@ const base: ServiceOptions = {
 function stubStdout(): { output(): string; restore(): void } {
   const chunks: string[] = [];
   const write = process.stdout.write.bind(process.stdout);
-  // @ts-expect-error - test-only stub of the stream writer
   process.stdout.write = (chunk: string) => {
     chunks.push(String(chunk));
     return true;

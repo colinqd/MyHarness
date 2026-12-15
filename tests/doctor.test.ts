@@ -22,12 +22,10 @@ async function capture(run: () => Promise<number>): Promise<Captured> {
   const err: string[] = [];
   const stdout = process.stdout.write.bind(process.stdout);
   const stderr = process.stderr.write.bind(process.stderr);
-  // @ts-expect-error - test-only stub of the stream writer
   process.stdout.write = (chunk: string) => {
     out.push(String(chunk));
     return true;
   };
-  // @ts-expect-error - test-only stub of the stream writer
   process.stderr.write = (chunk: string) => {
     err.push(String(chunk));
     return true;

@@ -45,10 +45,9 @@ describe("memory store and CLI", () => {
     const workspace = createWorkspace();
     try {
       const store = MemoryStore.inWorkspace(workspace.dir);
-      const sameMillisecond = new Date("2026-02-01T00:00:00.000Z");
-      store.add({ text: "one", tags: ["alpha", "shared"], now: sameMillisecond });
-      store.add({ text: "two", tags: ["beta"], now: sameMillisecond });
-      store.add({ text: "three", tags: ["shared"], now: sameMillisecond });
+      store.add({ text: "one", tags: ["alpha", "shared"] });
+      store.add({ text: "two", tags: ["beta"] });
+      store.add({ text: "three", tags: ["shared"] });
 
       expect(store.byTag("shared").map((item) => item.text)).toEqual(["one", "three"]);
       const listed = await smuggle(() => runMemoryCommand(["list", "--tag", "beta"], { cwd: workspace.dir }));
@@ -139,7 +138,6 @@ describe("memory as an instruction layer", () => {
 async function smuggle(run: () => Promise<number>): Promise<{ code: number; output: string }> {
   const chunks: string[] = [];
   const write = process.stdout.write.bind(process.stdout);
-  // @ts-expect-error - test-only stub of the stream writer
   process.stdout.write = (chunk: string) => {
     chunks.push(String(chunk));
     return true;

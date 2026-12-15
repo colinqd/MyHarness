@@ -52,7 +52,6 @@ function threadsIn(workspace: string) {
 /** The commands print to stdout; tests only assert on event logs, so silence them. */
 async function quietly<T>(run: () => Promise<T>): Promise<T> {
   const write = process.stdout.write.bind(process.stdout);
-  // @ts-expect-error - test-only stub of the stream writer
   process.stdout.write = () => true;
   try {
     return await run();

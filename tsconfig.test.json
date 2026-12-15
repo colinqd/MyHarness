@@ -7,6 +7,12 @@
     "baseUrl": ".",
     "paths": {
       "@harness/core": ["./packages/core/src/index.ts"],
+      "@harness/cli/exit": ["./packages/cli/src/exit.ts"],
+      "@harness/cli/memory": ["./packages/cli/src/memory.ts"],
+      "@harness/cli/thread": ["./packages/cli/src/thread.ts"],
+      "@harness/cli/doctor": ["./packages/cli/src/doctor.ts"],
+      "@harness/cli/render": ["./packages/cli/src/render.ts"],
+      "@harness/cli/runtime": ["./packages/cli/src/runtime.ts"],
       "@harness/cli/args": ["./packages/cli/src/args.ts"],
       "@harness/cli/safety": ["./packages/cli/src/safety.ts"],
       "@harness/cli/instructions": ["./packages/cli/src/instructions.ts"],

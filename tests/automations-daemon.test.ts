@@ -117,23 +117,16 @@ describe("automation daemon", () => {
     }
   });
 
-  it("recovers interrupted automations after acquiring the daemon lock", async () => {
-    const gate = gateSleep();
-    const first = makeScheduler(async () => "done");
-    const record = first.add({ prompt: "possibly side-effecting", spec: { kind: "interval", minutes: 30 } });
-    first.list()[0]!.runningSince = new Date(T0.getTime() - 2 * 60 * MINUTE).toISOString();
-    store.save(first.list());
+  it("does not race a second process through an active stale-lock recovery guard", async () => {
+    const dir = join(workspace.dir, ".harness");
+    mkdirSync(dir, { recursive: true });
+    const pidPath = join(dir, "automations.pid");
+    writeFileSync(pidPath, JSON.stringify({ pid: 999_999, startedAt: T0.toISOString() }), "utf8");
+    writeFileSync(join(dir, "automations.pid.recover"), JSON.stringify({ pid: process.pid, startedAt: T0.toISOString() }), "utf8");
 
-    const restarted = makeScheduler(async () => "done");
-    const daemon = makeDaemon(restarted, gate.sleep);
-    daemon.start();
-    try {
-      expect(restarted.list()[0]).toMatchObject({ id: record.id, enabled: false, runningSince: undefined });
-      expect(restarted.events().some((event) => event.type === "automation_interrupted")).toBe(true);
-    } finally {
-      gate.wake();
-      await daemon.stop();
-    }
+    const daemon = makeDaemon(makeScheduler(async () => "done"), gateSleep().sleep);
+    expect(() => daemon.start()).toThrowError(/another process is recovering/);
+    expect(JSON.parse(readFileSync(pidPath, "utf8"))).toMatchObject({ pid: 999_999 });
   });
 
   it("fires a due automation in one tick and logs the round", async () => {

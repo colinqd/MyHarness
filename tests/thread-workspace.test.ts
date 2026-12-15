@@ -77,13 +77,11 @@ describe("thread and crew workspaces", () => {
     try {
       const captured: string[] = [];
       const write = process.stderr.write.bind(process.stderr);
-      // @ts-expect-error - test-only stub of the stream writer
       process.stderr.write = (chunk: string) => {
         captured.push(String(chunk));
         return true;
       };
       const stdout = process.stdout.write.bind(process.stdout);
-      // @ts-expect-error - test-only stub of the stream writer
       process.stdout.write = () => true;
       let code = 1;
       try {
@@ -116,13 +114,11 @@ describe("thread and crew workspaces", () => {
       process.env.GIT_INDEX_FILE = join(repo.dir, "missing", "dir", "index");
       const captured: string[] = [];
       const write = process.stderr.write.bind(process.stderr);
-      // @ts-expect-error - test-only stub of the stream writer
       process.stderr.write = (chunk: string) => {
         captured.push(String(chunk));
         return true;
       };
       const stdout = process.stdout.write.bind(process.stdout);
-      // @ts-expect-error - test-only stub of the stream writer
       process.stdout.write = () => true;
       let code = 1;
       try {
