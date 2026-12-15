@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { pruneOverflowDirectory } from "../overflow.js";
 import type { HarnessConfig } from "../config.js";
 import { loadInstructions } from "../instructions/loader.js";
 import type { HookAudit } from "../hooks/types.js";
@@ -184,6 +185,16 @@ export class Agent {
     const emit = (event: AgentEvent) => this.options.onEvent?.(event);
     const signal = run.signal;
     const overflowDir = join(this.config.workspace, ".harness", "overflow", session.id);
+    const pruned = pruneOverflowDirectory(this.config.workspace, session.id);
+    if (pruned.removedFiles > 0) {
+      process.emitWarning(`session ${session.id}: pruned ${pruned.removedFiles} overflow files (${pruned.removedBytes} bytes)`);
+    }
+    if (pruned.skippedReason) {
+      process.emitWarning(`session ${session.id}: overflow cleanup skipped: ${pruned.skippedReason}`);
+    }
+    for (const error of pruned.errors ?? []) {
+      process.emitWarning(`session ${session.id}: overflow cleanup: ${error}`);
+    }
 
     session.append({ type: "user_message", text: input });
     emit({ type: "user", text: input });
