@@ -188,7 +188,7 @@ describe("sandbox policy manager", () => {
     } finally {
       workspace.cleanup();
     }
-  }, 45_000);
+  });
 });
 
 const canRunBwrap = process.platform === "linux" && BwrapBackend.isAvailable();
@@ -229,5 +229,5 @@ describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
     } finally {
       workspace.cleanup();
     }
-  });
+  }, 45_000);
 });
