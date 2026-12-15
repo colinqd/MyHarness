@@ -76,7 +76,7 @@ public static class HarnessJobRunner {
 
       string shell = Environment.GetEnvironmentVariable("ComSpec");
       if (String.IsNullOrEmpty(shell)) shell = "cmd.exe";
-      string line = "/d /c " + command;
+      string line = "\"" + shell + "\" /d /c " + command;
       STARTUPINFO si = new STARTUPINFO();
       si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
       si.dwFlags = 0x00000100;
