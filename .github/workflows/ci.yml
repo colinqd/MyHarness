@@ -82,6 +82,6 @@ jobs:
       - name: Typecheck (including tests)
         run: npx --yes pnpm@10.18.3 typecheck
       - name: Test Windows sandbox and tool integration
-        run: npx --yes pnpm@10.18.3 exec vitest run tests/sandbox.test.ts tests/tools.test.ts tests/thread-workspace-snapshot.test.ts tests/session.test.ts --reporter verbose
+        run: npx --yes pnpm@10.18.3 exec vitest run tests/sandbox.test.ts tests/tools.test.ts tests/thread-workspace-snapshot.test.ts tests/session.test.ts tests/overflow.test.ts --reporter verbose
         env:
           CI: "true"
