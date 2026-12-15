@@ -146,6 +146,12 @@ export class WindowsJobObjectBackend implements SandboxBackend {
     this.cpuTimeSeconds = options.cpuTimeSeconds ?? 60;
     this.memoryLimitMb = options.memoryLimitMb ?? 4096;
     this.processLimit = options.processLimit ?? 64;
+    if (!Number.isInteger(this.cpuTimeSeconds) || this.cpuTimeSeconds < 1 || !Number.isInteger(this.memoryLimitMb) || this.memoryLimitMb < 128 || !Number.isInteger(this.processLimit) || this.processLimit < 1) {
+      throw new RangeError("invalid Windows Job Object resource limits");
+    }
+    if (!Number.isInteger(this.maxOutputBytes) || this.maxOutputBytes < 1 || !Number.isInteger(this.maxCaptureBytes) || this.maxCaptureBytes < this.maxOutputBytes) {
+      throw new RangeError("invalid Windows Job Object output limits");
+    }
     this.envAllowlist = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "LANG", "LC_ALL", ...(options.envAllowlist ?? [])].map((key) => key.toLowerCase()));
   }
 
@@ -186,6 +192,7 @@ export class WindowsJobObjectBackend implements SandboxBackend {
     if (request.signal?.aborted) return emptyResult(performance.now(), true);
     const runnerAssembly = WindowsJobObjectBackend.loadRunnerAssembly(this.powershellPath);
     const startedAt = performance.now();
+    if (request.signal?.aborted) return emptyResult(startedAt, true);
     const cwd = resolveWorkspacePath(this.workspace, request.cwd ?? ".");
     if (!existsSync(cwd)) throw new SandboxViolationError("sandbox cwd does not exist");
     const check = inspectBashCommand(request.command, this.workspace);
