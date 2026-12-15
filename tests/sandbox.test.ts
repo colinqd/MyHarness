@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -200,10 +200,14 @@ describe.skipIf(!canRunBwrap)("Linux bubblewrap backend", () => {
     writeFileSync(secret, "host-only");
     try {
       const backend = new BwrapBackend({ workspace: workspace.dir });
-      const command = `node -e "const fs=require('node:fs'); fs.writeFileSync('inside.txt','workspace-ok'); let hidden=false; try { fs.readFileSync('${secret}') } catch { hidden=true }; process.stdout.write(String(hidden))"`;
+      const namespaceNames = ["mnt", "pid", "net", "user"] as const;
+      const hostNamespaces = Object.fromEntries(namespaceNames.map((name) => [name, readlinkSync(`/proc/self/ns/${name}`)]));
+      const command = `node -e "const fs=require('node:fs'); fs.writeFileSync('inside.txt','workspace-ok'); let hidden=false; try { fs.readFileSync('${secret}') } catch { hidden=true }; const namespaces=Object.fromEntries(['mnt','pid','net','user'].map(name=>[name,fs.readlinkSync('/proc/self/ns/'+name)])); process.stdout.write(JSON.stringify({hidden,namespaces}))"`;
       const result = await backend.exec({ command, network: "deny", timeoutMs: 10_000 });
       expect(result.exitCode).toBe(0);
-      expect(result.stdout.trim()).toBe("true");
+      const observed = JSON.parse(result.stdout.trim()) as { hidden: boolean; namespaces: Record<(typeof namespaceNames)[number], string> };
+      expect(observed.hidden).toBe(true);
+      for (const name of namespaceNames) expect(observed.namespaces[name]).not.toBe(hostNamespaces[name]);
       expect(result.networkEnforced).toBe(true);
       expect(readFileSync(join(workspace.dir, "inside.txt"), "utf8")).toBe("workspace-ok");
     } finally {
@@ -226,6 +230,14 @@ describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
       expect(backend.capabilities.resourceLimits).toBe("job-object");
       expect(backend.capabilities.enforcement).toBe("partial");
       expect(result.networkEnforced).toBe(false);
+
+      const childPidFile = join(workspace.dir, "child.pid");
+      writeFileSync(join(workspace.dir, "spawn-child.js"), `const { spawn } = require('node:child_process'); const fs = require('node:fs'); const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' }); fs.writeFileSync('child.pid', String(child.pid)); setTimeout(() => {}, 30000);`);
+      const timed = await backend.exec({ command: "node spawn-child.js", timeoutMs: 1_000 });
+      expect(timed.timedOut).toBe(true);
+      expect(timed.killedTree).toBe(true);
+      const childPid = Number(readFileSync(childPidFile, "utf8"));
+      expect(isPidAlive(childPid)).toBe(false);
     } finally {
       workspace.cleanup();
     }
