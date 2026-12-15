@@ -82,7 +82,7 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   const target = resolve(targetWorkspace);
   const sourceCommit = git(sourceRoot, ["rev-parse", "HEAD"]).trim();
   const diff = git(sourceRoot, ["diff", "--binary", "HEAD"]);
-  const changed = git(sourceRoot, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
+  const changed = git(sourceRoot, ["diff", "--no-renames", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
   const untracked = git(sourceRoot, ["ls-files", "--full-name", "--others", "--exclude-standard", "-z"])
     .split("\0")
     .filter(Boolean)
