@@ -222,7 +222,7 @@ npx --yes pnpm@10.18.3 demo
 | 工具：read / write / edit / list / glob / bash | ✅ |
 | 路径守卫（工作区边界、符号链接、绝对路径） | ✅ |
 | bash 静态守卫（cwd 固定、拒绝绝对路径、父目录穿越、破坏性命令） | ✅（不是沙箱） |
-| SandboxBackend：realpath / taskkill 树回收 / 64KB 落盘 / env 白名单 | ✅ restricted-direct（partial） |
+| SandboxBackend：Linux bwrap namespace / Windows restricted-direct / 能力策略门禁 | 🚧 M2；Linux 强隔离需运行环境支持，Windows 仍 partial |
 | 权限：allow / ask / deny、审批接口、审计事件 | ✅ |
 | 会话：append-only JSONL、恢复、fork、token 用量 | ✅ |
 | 上下文：token 预算、微压缩、阈值压缩、大输出落盘 | ✅ |
@@ -318,7 +318,7 @@ docs/      architecture / dev / decisions
 
 M0 证明的是“循环与记录可信”，M0.5 证明的是“执行后端可替换、进程可控”，都不是“功能齐全”：
 
-- bash 走受限直跑后端：realpath/树回收/输出预算/env 白名单，但**不是安全沙箱**；真实隔离在 M2（Linux bwrap/容器、Windows Job Object）。
+- Linux 在 bubblewrap 可用时自动选择 namespace 后端；Windows 仍使用受限直跑（partial），不提供文件系统/网络强隔离。strict 模式要求 full enforcement，否则拒绝执行。
 - 没有多 provider 路由与成本上限；429/5xx/网络错误会自动重试 3 次（见 [providers](docs/architecture/providers.md) §4），耗尽后 turn 失败。
 - 流式默认开启，`--no-stream` 关闭；断流不续传，只保留已收到的文本。
 - 没有 hook、插件、技能包；扩展需要编译期注册。

@@ -1,6 +1,6 @@
 # 路线图
 
-> 版本按里程碑推进，每个里程碑必须有可运行的验收，而不是功能清单。当前：**M0 / M0.5 已完成**。
+> 版本按里程碑推进，每个里程碑必须有可运行的验收，而不是功能清单。当前：**M0 / M0.5 已完成；M2 OS 沙箱实施中**。
 
 ## 2026-12-15 — 五阶段加固实施记录
 
@@ -78,11 +78,13 @@ pnpm test   # 47 tests
 
 **风险**：流式与事件日志的“完整消息”边界容易写错；重试可能重复执行非幂等工具（必须只重试 provider 调用，不重试工具）。
 
-## M2 — 安全与并发
+## M2 — 安全与并发（实施中）
 
 **目标**：把“权限边界”升级为“安全边界”，并允许只读并发。
 
-- 在既有 `SandboxBackend` 上增加 OS 后端：Linux bwrap/容器、Windows Job Object/ACL；上报 full/partial；请求硬隔离但不可用即 deny。
+- 已新增 Linux bubblewrap 后端：mount/user/PID/IPC/UTS namespace、可选网络 namespace、只读系统挂载 + 独立可写 workspace、环境白名单与 rlimit。
+- 已新增 SandboxManager：按最低 enforcement 校验；strict bash 要求 full + 网络拒绝能力，不满足即 deny，不回退到 direct。
+- Agent 在 Linux 且 bwrap 可用时自动选择 bwrap；Windows 暂保留 restricted-direct（partial），Job Object/ACL 强隔离尚待独立 Windows 原生实现与实机验收。
 - 权限规则持久化 + 审计 sink；审批超时策略；会话级信任。
 - 只读工具并行；写工具/ bash 串行；事件顺序稳定。
 - 工作区快照：fork/回放可复现文件状态；overflow 清理策略。

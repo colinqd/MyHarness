@@ -212,3 +212,19 @@ POC OK
 3. **M2（Linux/CI）**：`BwrapBackend`（bwrap + bind mount + `--unshare-net` + seccomp）或 `ContainerBackend`；`enforcement` 上报 full/partial；请求硬隔离但后端不可用 → deny，不静默降级。
 4. **M2（Windows）**：评估 Job Object + 受限令牌 + ACL 的 `WindowsJobBackend`；只做进程/资源边界，文件/网络仍需别的机制。
 5. **M3+**：容器镜像签名/供应链、网络代理白名单、审计把 backend/capabilities 写进每个 tool_result。
+
+
+## 9. M2 Linux bubblewrap 后端
+
+`BwrapBackend` 在 Linux 上通过 bubblewrap 建立 user、mount、PID、IPC、UTS namespace。系统运行时目录只读挂载，workspace 作为唯一项目可写目录，`/tmp` 使用独立 tmpfs。请求 `network: "deny"` 时启用 network namespace；环境变量默认最小化；执行器通过 shell rlimit 设置 CPU 时间、虚拟内存和进程数上限。输出仍受内存捕获上限约束，超出部分写入 workspace 的 overflow 目录。
+
+`SandboxManager` 负责最低隔离等级和网络能力的前置校验。strict 模式要求 full enforcement 与网络拒绝能力；后端能力不满足或 bubblewrap 不可用时拒绝执行，不会回退到受限直跑。
+
+### 9.1 能力边界
+
+- Linux 的 `full` 表示实际启用了内核 namespace 与挂载隔离，不代表虚拟机级隔离或绝对防逃逸。
+- rlimit 的虚拟内存限制不是 cgroup 内存/磁盘配额；当前不宣称具备磁盘配额或 seccomp 策略。
+- 运行时依赖目录按只读方式暴露；宿主机其他个人目录与 workspace 外路径不挂载。
+- Windows 目前仍是 `restricted-direct`，enforcement 为 `partial`；尚未完成 Job Object、受限令牌和 ACL 后端。strict 模式因此会拒绝在 Windows partial 后端执行 bash。
+- 生产部署必须验证内核 user namespace、bubblewrap 安装与启动权限；不可用时不会静默降级。
+

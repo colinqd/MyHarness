@@ -3,13 +3,15 @@ export type SandboxNetworkMode = "allow" | "deny";
 export type SandboxEnforcement = "full" | "partial" | "none";
 
 export interface SandboxCapabilities {
-  /** How the backend bounds filesystem writes. */
-  fsBoundary: "workspace-realpath" | "none";
+  /** How the backend bounds filesystem visibility and writes. */
+  fsBoundary: "workspace-realpath" | "mount-namespace" | "acl" | "none";
   processTreeKill: boolean;
   envWhitelist: boolean;
   network: "none" | "proxy" | "namespace";
   /** full = kernel isolation; partial = process/policy controls only; none = no controls. */
   enforcement: SandboxEnforcement;
+  /** Resource controls actually enforced by the backend. */
+  resourceLimits?: "none" | "rlimit" | "job-object" | "cgroup";
 }
 
 export interface SandboxExecRequest {
@@ -20,13 +22,14 @@ export interface SandboxExecRequest {
   /** Explicit additions to the whitelisted environment. Secrets should not be passed. */
   env?: Record<string, string>;
   network?: SandboxNetworkMode;
+  /** Refuse execution unless the backend meets this minimum enforcement level. */
+  minimumEnforcement?: SandboxEnforcement;
   signal?: AbortSignal;
   /** Directory for full stdout/stderr when the returned output is truncated. */
   overflowDir?: string;
   /** Stable label used in spill file names. */
   label?: string;
 }
-
 export interface SandboxExecResult {
   exitCode: number | null;
   stdout: string;
@@ -40,7 +43,6 @@ export interface SandboxExecResult {
   killedTree: boolean;
   networkEnforced: boolean;
 }
-
 export interface SandboxBackend {
   readonly name: string;
   readonly capabilities: SandboxCapabilities;

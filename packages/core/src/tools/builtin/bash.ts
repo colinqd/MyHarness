@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RestrictedDirectBackend } from "../../sandbox/restricted-direct.js";
+import { SandboxManager } from "../../sandbox/manager.js";
 import type { SandboxBackend, SandboxExecResult } from "../../sandbox/types.js";
 import type { ToolDefinition } from "../../types.js";
 import { inspectBashCommand, touchesProtectedSafetyPath } from "../bash-guard.js";
@@ -56,13 +57,15 @@ export const bashTool: ToolDefinition<BashInput> = {
 
     const sandbox: SandboxBackend =
       ctx.sandbox ?? new RestrictedDirectBackend({ workspace: ctx.workspace, enforceCommandGuard: ctx.safetyMode !== "off" });
+    const managedSandbox = new SandboxManager(sandbox);
     let result: SandboxExecResult;
     try {
-      result = await sandbox.exec({
+      result = await managedSandbox.exec({
         command: args.command,
         cwd: ctx.workspace,
         timeoutMs: args.timeout_ms ?? 30_000,
         network: ctx.safetyMode === "strict" ? "deny" : "allow",
+        ...(ctx.safetyMode === "strict" ? { minimumEnforcement: "full" as const } : {}),
         overflowDir: ctx.overflowDir,
         label: `bash-${Date.now().toString(36)}`,
         ...(ctx.signal ? { signal: ctx.signal } : {}),
@@ -93,6 +96,7 @@ export const bashTool: ToolDefinition<BashInput> = {
         durationMs: result.durationMs,
         networkEnforced: result.networkEnforced,
         sandbox: sandbox.name,
+        sandboxEnforcement: sandbox.capabilities.enforcement,
         safetyMode: ctx.safetyMode ?? "standard",
       },
     };

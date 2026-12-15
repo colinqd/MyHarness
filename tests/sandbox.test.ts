@@ -2,8 +2,10 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  BwrapBackend,
   PathEscapeError,
   RestrictedDirectBackend,
+  SandboxManager,
   createDefaultRegistry,
   resolveWorkspacePath,
   truncateUtf8,
@@ -167,5 +169,45 @@ describe("restricted direct sandbox backend", () => {
     const childPid = Number(readFileSync(join(workspace.dir, "pid.txt"), "utf8"));
     await sleep(500);
     expect(isPidAlive(childPid)).toBe(false);
+  });
+});
+
+
+describe("sandbox policy manager", () => {
+  it("rejects requests whose minimum isolation exceeds the selected backend", async () => {
+    const workspace = createWorkspace();
+    try {
+      const manager = new SandboxManager(new RestrictedDirectBackend({ workspace: workspace.dir }));
+      await expect(manager.exec({ command: "echo blocked", minimumEnforcement: "full" })).rejects.toMatchObject({
+        code: "sandbox_policy",
+      });
+      await expect(manager.exec({ command: "echo blocked", network: "deny" })).rejects.toMatchObject({
+        code: "sandbox_policy",
+      });
+    } finally {
+      workspace.cleanup();
+    }
+  });
+});
+
+const canRunBwrap = process.platform === "linux" && BwrapBackend.isAvailable();
+describe.skipIf(!canRunBwrap)("Linux bubblewrap backend", () => {
+  it("isolates host temporary files, keeps workspace writable and enforces network namespace denial", async () => {
+    const workspace = createWorkspace();
+    const outside = createWorkspace();
+    const secret = join(outside.dir, "host-secret.txt");
+    writeFileSync(secret, "host-only");
+    try {
+      const backend = new BwrapBackend({ workspace: workspace.dir });
+      const command = `node -e "const fs=require('node:fs'); fs.writeFileSync('inside.txt','workspace-ok'); let hidden=false; try { fs.readFileSync('${secret}') } catch { hidden=true }; process.stdout.write(String(hidden))"`;
+      const result = await backend.exec({ command, network: "deny", timeoutMs: 10_000 });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.trim()).toBe("true");
+      expect(result.networkEnforced).toBe(true);
+      expect(readFileSync(join(workspace.dir, "inside.txt"), "utf8")).toBe("workspace-ok");
+    } finally {
+      workspace.cleanup();
+      outside.cleanup();
+    }
   });
 });

@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
+      - name: Install bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
       - name: Install dependencies
         run: npx --yes pnpm@10.18.3 install --frozen-lockfile
 
@@ -58,5 +61,27 @@ jobs:
 
       - name: E2E parallel crews (mock provider)
         run: node scripts/e2e-parallel.mjs
+        env:
+          CI: "true"
+
+  windows-test:
+    name: Windows compatibility (Node 24)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: npx --yes pnpm@10.18.3 install --frozen-lockfile
+      - name: Build
+        run: npx --yes pnpm@10.18.3 build
+      - name: Typecheck (including tests)
+        run: npx --yes pnpm@10.18.3 typecheck
+      - name: Test
+        run: npx --yes pnpm@10.18.3 test
         env:
           CI: "true"

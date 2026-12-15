@@ -6,6 +6,10 @@ export * from "./config.js";
 export { Agent, type AgentOptions, type TurnResult } from "./agent/agent.js";
 export {
   RestrictedDirectBackend,
+  BwrapBackend,
+  SandboxManager,
+  SandboxPolicyError,
+  createDefaultSandboxBackend,
   SandboxViolationError,
   truncateUtf8,
   type RestrictedDirectBackendOptions,

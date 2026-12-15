@@ -7,7 +7,7 @@ import { MemoryStore } from "../memory/store.js";
 import type { LoadedInstructions } from "../instructions/types.js";
 import { ContextManager } from "../context/manager.js";
 import type { PermissionEngine } from "../permissions/engine.js";
-import { RestrictedDirectBackend } from "../sandbox/restricted-direct.js";
+import { createDefaultSandboxBackend } from "../sandbox/factory.js";
 import type { SandboxBackend } from "../sandbox/types.js";
 import type { Session } from "../session/store.js";
 import type { ToolRegistry } from "../tools/registry.js";
@@ -84,10 +84,7 @@ export class Agent {
       new ContextManager({ tokenBudget: options.config.tokenBudget });
     this.sandbox =
       options.sandbox ??
-      new RestrictedDirectBackend({
-        workspace: options.config.workspace,
-        enforceCommandGuard: options.config.safety.mode !== "off",
-      });
+      createDefaultSandboxBackend(options.config.workspace);
   }
 
   private get config(): HarnessConfig {

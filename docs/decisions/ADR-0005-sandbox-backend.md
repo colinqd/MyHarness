@@ -74,3 +74,12 @@ bash 工具需要执行模型生成的命令。M0 直接在 `child_process.spawn
 - Linux/CI 引入 bwrap/容器后，需要重新评估默认后端与 `enforcement` 语义。
 - Windows 上实现 Job Object/受限令牌后，可把 `processTreeKill`/`enforcement` 提升，但仍不等于文件/网络隔离。
 - 如果网络策略成为默认拒绝，`network` 必须从“请求”变为“强制”，并新增拒绝测试。
+
+
+## M2 实施补充：能力与失败关闭
+
+Linux 首选 bubblewrap。后端使用 mount/user/PID/IPC/UTS namespace，将 workspace 作为唯一可写项目目录，系统运行时目录只读挂载；当请求 `network: "deny"` 时启用独立网络 namespace。执行环境仅注入显式允许的变量，并通过 shell rlimit 限制 CPU 时间、虚拟内存和进程数。
+
+`SandboxManager` 在调用后端前核对请求的最低隔离等级和网络能力。strict bash 要求 `enforcement: full` 且必须能够强制网络拒绝；不满足时返回策略拒绝，禁止静默降级。
+
+Windows 当前仍为 `restricted-direct / partial`。Job Object、受限令牌及 ACL 的真实集成需要 Windows 原生实现与 Windows runner/实机测试，不能将 taskkill 或普通 ACL 文档描述成完整沙箱。Linux namespace 隔离也不是 VM，仍需持续进行内核与逃逸安全评估。
