@@ -85,6 +85,7 @@ export {
   type RetryPolicy,
 } from "./providers/retry.js";
 export { Session, SessionStore, newSessionId, type SessionCreateOptions, type SessionInfo } from "./session/store.js";
+export { migrateSessionEvents, type SessionMigrationResult } from "./session/migrations.js";
 export {
   SESSION_FORMAT_VERSION,
   eventsToMessages,
