@@ -38,13 +38,14 @@ function git(cwd: string, args: string[], input?: string): string {
  */
 export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspace: string): WorkspaceSnapshotInfo {
   const source = resolve(sourceWorkspace);
+  const sourceRoot = resolve(git(source, ["rev-parse", "--show-toplevel"]).trim());
   const target = resolve(targetWorkspace);
-  const sourceCommit = git(source, ["rev-parse", "HEAD"]).trim();
-  const diff = git(source, ["diff", "--binary", "HEAD"]);
-  const changed = git(source, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
+  const sourceCommit = git(sourceRoot, ["rev-parse", "HEAD"]).trim();
+  const diff = git(sourceRoot, ["diff", "--binary", "HEAD"]);
+  const changed = git(sourceRoot, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
   if (diff !== "") git(target, ["apply", "--binary", "-"], diff);
 
-  const untracked = git(source, ["ls-files", "--others", "--exclude-standard", "-z"])
+  const untracked = git(sourceRoot, ["ls-files", "--full-name", "--others", "--exclude-standard", "-z"])
     .split("\0")
     .filter(Boolean)
     .filter((path) => !isExcluded(path));
@@ -60,8 +61,8 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
     if (parts.some((part) => part === "" || part === "." || part === "..")) {
       throw new HarnessError(`workspace snapshot contains an unsafe path: ${path}`, "workspace_snapshot");
     }
-    const sourcePath = resolve(source, ...parts);
-    const sourceRelative = relative(source, sourcePath);
+    const sourcePath = resolve(sourceRoot, ...parts);
+    const sourceRelative = relative(sourceRoot, sourcePath);
     if (sourceRelative === "" || sourceRelative.startsWith(".." + sep) || sourceRelative === "..") {
       throw new HarnessError(`workspace snapshot path escapes its source: ${path}`, "workspace_snapshot");
     }
@@ -90,7 +91,7 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
     hash.update("\0");
     hash.update(String(stat.size));
     hash.update("\0");
-    hash.update(requireFileBytes(sourcePath));
+    hash.update(readFileSync(sourcePath));
   }
 
   return {
@@ -102,10 +103,6 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   };
 }
 
-function requireFileBytes(path: string): Buffer {
-  // Loaded only after the per-file and aggregate size checks above.
-  return requireReadFile(path);
-}
 
 function isExcluded(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
@@ -114,8 +111,4 @@ function isExcluded(path: string): boolean {
     normalized === "node_modules" || normalized.startsWith("node_modules/");
 }
 
-function requireReadFile(path: string): Buffer {
-  // Kept as a small helper so the hash includes content, not just filenames.
-  return readFileSync(path);
-}
 
