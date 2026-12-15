@@ -250,7 +250,7 @@ export class Scheduler {
       safetyMode: this.config.safety.mode,
       safetySource: this.config.safety.source,
     });
-    const auditSink = new JsonlAuditSink(config.workspace);
+    const auditSink = new JsonlAuditSink(this.config.workspace);
     const agent = new Agent({
       config,
       provider,
