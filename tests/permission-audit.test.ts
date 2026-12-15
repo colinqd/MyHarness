@@ -24,7 +24,7 @@ describe("permission audit and approval timeout", () => {
     const policy: PermissionPolicy = {
       evaluate: () => ({ decision: "ask", reason: "approval needed", ruleId: "test.ask" }),
     };
-    const records: Array<Record<string, unknown>> = [];
+    const records: unknown[] = [];
     const engine = new PermissionEngine({
       policy,
       approval: () => new Promise<boolean>(() => undefined),
