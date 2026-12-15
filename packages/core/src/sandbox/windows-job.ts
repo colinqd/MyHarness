@@ -193,7 +193,14 @@ export class WindowsJobObjectBackend implements SandboxBackend {
     const env = this.buildEnv(request.env);
     const command64 = Buffer.from(request.command, "utf8").toString("base64");
     const cwd64 = Buffer.from(cwd, "utf8").toString("base64");
-    const script = `$ErrorActionPreference = 'Stop'\n$source = @'\n${CSHARP}\n'@\nAdd-Type -TypeDefinition $source -Language CSharp\n$command = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${command64}'))\n$cwd = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${cwd64}'))\nexit [HarnessJobRunner]::Run($command, $cwd, ${this.cpuTimeSeconds}, ${this.memoryLimitMb}, ${this.processLimit})\n`;
+    const assembly64 = Buffer.from(runnerAssembly, "utf8").toString("base64");
+    const script = `$ErrorActionPreference = 'Stop'
+$assemblyPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${assembly64}'))
+[Reflection.Assembly]::LoadFrom($assemblyPath) | Out-Null
+$command = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${command64}'))
+$cwd = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${cwd64}'))
+exit [HarnessJobRunner]::Run($command, $cwd, ${this.cpuTimeSeconds}, ${this.memoryLimitMb}, ${this.processLimit})
+`;
     const encoded = Buffer.from(script, "utf16le").toString("base64");
     const stdout = new Capture(this.maxCaptureBytes);
     const stderr = new Capture(this.maxCaptureBytes);
