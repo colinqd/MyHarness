@@ -117,6 +117,25 @@ describe("automation daemon", () => {
     }
   });
 
+  it("recovers interrupted automations after acquiring the daemon lock", async () => {
+    const gate = gateSleep();
+    const first = makeScheduler(async () => "done");
+    const record = first.add({ prompt: "possibly side-effecting", spec: { kind: "interval", minutes: 30 } });
+    first.list()[0]!.runningSince = new Date(T0.getTime() - 2 * 60 * MINUTE).toISOString();
+    store.save(first.list());
+
+    const restarted = makeScheduler(async () => "done");
+    const daemon = makeDaemon(restarted, gate.sleep);
+    daemon.start();
+    try {
+      expect(restarted.list()[0]).toMatchObject({ id: record.id, enabled: false, runningSince: undefined });
+      expect(restarted.events().some((event) => event.type === "automation_interrupted")).toBe(true);
+    } finally {
+      gate.wake();
+      await daemon.stop();
+    }
+  });
+
   it("fires a due automation in one tick and logs the round", async () => {
     const gate = gateSleep();
     const scheduler = makeScheduler(async () => "done");

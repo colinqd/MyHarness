@@ -205,6 +205,41 @@ describe("subagents", () => {
     expect(started).toBe(4);
   });
 
+  it("removes a queued subagent when its parent aborts before the child starts", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let started = 0;
+    const provider = {
+      id: "gated",
+      model: "gated",
+      async complete() {
+        started += 1;
+        await gate;
+        return {
+          message: { role: "assistant" as const, content: [{ type: "text" as const, text: "done" }] },
+          stopReason: "end" as const,
+          provider: "gated",
+          model: "gated",
+        };
+      },
+    };
+    const pool = new SubagentPool({ config, provider, sessionStore, maxConcurrent: 1, maxDepth: 3 });
+    const first = pool.spawn({ task: "active", done_criteria: ["done"] }, { parentDepth: 0 });
+    await waitFor(() => started === 1);
+    const controller = new AbortController();
+    const queued = pool.spawn(
+      { task: "queued", done_criteria: ["done"] },
+      { parentDepth: 0, signal: controller.signal },
+    );
+    expect(pool.queuedCount).toBe(1);
+    controller.abort();
+    await expect(queued).rejects.toMatchObject({ code: "subagent_cancelled" });
+    expect(pool.queuedCount).toBe(0);
+    release();
+    await expect(first).resolves.toMatchObject({ failed: false });
+    expect(started).toBe(1);
+  });
+
   it("turns max_steps into a failed Report for the parent", async () => {
     const childProvider = new MockProvider({
       turns: Array.from({ length: 6 }, (_, index) => toolTurn("list", `loop-${index}`, { path: "." })),

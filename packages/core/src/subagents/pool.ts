@@ -67,6 +67,7 @@ interface SubagentJob {
   options: SubagentRunOptions;
   resolve: (result: SubagentResult) => void;
   reject: (error: unknown) => void;
+  onAbort?: () => void;
 }
 
 const DEFAULT_MAX_CONCURRENT = 3;
@@ -107,11 +108,27 @@ export class SubagentPool {
         "subagent_depth",
       );
     }
+    if (options.signal?.aborted) {
+      throw new HarnessError("subagent cancelled before start", "subagent_cancelled");
+    }
     const args = parseSpawnInput(input);
     return await new Promise<SubagentResult>((resolve, reject) => {
       const job: SubagentJob = { args, options, resolve, reject };
-      if (this.active < this.maxConcurrent) void this.run(job);
-      else this.queue.push(job);
+      if (this.active < this.maxConcurrent) {
+        void this.run(job);
+        return;
+      }
+      this.queue.push(job);
+      if (options.signal) {
+        job.onAbort = () => {
+          const index = this.queue.indexOf(job);
+          if (index < 0) return;
+          this.queue.splice(index, 1);
+          reject(new HarnessError("subagent cancelled while queued", "subagent_cancelled"));
+        };
+        options.signal.addEventListener("abort", job.onAbort, { once: true });
+        if (options.signal.aborted) job.onAbort();
+      }
     });
   }
 
@@ -122,8 +139,12 @@ export class SubagentPool {
   }
 
   private async run(job: SubagentJob): Promise<void> {
+    if (job.onAbort) job.options.signal?.removeEventListener("abort", job.onAbort);
     this.active += 1;
     try {
+      if (job.options.signal?.aborted) {
+        throw new HarnessError("subagent cancelled before start", "subagent_cancelled");
+      }
       job.resolve(await this.execute(job.args, job.options));
     } catch (error) {
       job.reject(error);

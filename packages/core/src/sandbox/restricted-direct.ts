@@ -229,7 +229,12 @@ export class RestrictedDirectBackend implements SandboxBackend {
     }
     env.PATH = [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter);
 
-    for (const [key, value] of Object.entries(extra ?? {})) env[key] = value;
+    for (const [key, value] of Object.entries(extra ?? {})) {
+      if (!this.envKeys.has(key.toLowerCase())) {
+        throw new SandboxViolationError(`environment key is not allowlisted: ${key}`);
+      }
+      env[key] = value;
+    }
     return env;
   }
 

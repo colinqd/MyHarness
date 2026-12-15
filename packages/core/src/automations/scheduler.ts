@@ -133,6 +133,37 @@ export class Scheduler {
     return result;
   }
 
+  /**
+   * Recover interrupted runs only after the daemon has acquired its single-instance
+   * lock. A stale run is disabled rather than replayed automatically: the original
+   * task may have completed an external side effect before the process crashed.
+   */
+  recoverInterruptedRuns(maxAgeMs = 60 * 60_000): string[] {
+    if (!Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
+      throw new HarnessError("stale run age must be a non-negative finite number", "automation_recovery");
+    }
+    const at = this.now();
+    const recovered: string[] = [];
+    for (const record of this.records) {
+      if (!record.runningSince) continue;
+      const startedAt = record.runningSince;
+      const startedMs = Date.parse(startedAt);
+      if (Number.isFinite(startedMs) && at.getTime() - startedMs <= maxAgeMs) continue;
+      record.runningSince = undefined;
+      record.enabled = false;
+      this.emit({
+        type: "automation_interrupted",
+        id: record.id,
+        at: at.toISOString(),
+        startedAt,
+        reason: "previous daemon stopped before recording completion; disabled to avoid replaying possible side effects",
+      });
+      recovered.push(record.id);
+    }
+    if (recovered.length > 0) this.store.save(this.records);
+    return recovered;
+  }
+
   events(): AutomationEvent[] {
     return this.store.readEvents();
   }

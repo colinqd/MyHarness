@@ -21,7 +21,8 @@ export interface AutomationRecord {
 export type AutomationEvent =
   | { type: "automation_fired"; id: string; at: string; nextRunAt: string }
   | { type: "automation_skipped"; id: string; at: string; reason: string }
-  | { type: "automation_caught_up"; id: string; at: string; missed: number };
+  | { type: "automation_caught_up"; id: string; at: string; missed: number }
+  | { type: "automation_interrupted"; id: string; at: string; startedAt: string; reason: string };
 
 export interface AutomationTickResult {
   fired: string[];

@@ -134,6 +134,23 @@ describe("restricted direct sandbox backend", () => {
     }
   });
 
+  it("rejects explicit environment additions unless the key is allowlisted", async () => {
+    await expect(
+      backend.exec({ command: "node -e \"process.exit(0)\"", env: { HARNESS_UNAPPROVED: "value" } }),
+    ).rejects.toMatchObject({ code: "sandbox_violation" });
+
+    const allowed = new RestrictedDirectBackend({
+      workspace: workspace.dir,
+      envAllowlist: ["HARNESS_APPROVED"],
+    });
+    const result = await allowed.exec({
+      command: "node -p process.env.HARNESS_APPROVED",
+      env: { HARNESS_APPROVED: "explicit-value" },
+    });
+    expect(result.stdout.trim()).toBe("explicit-value");
+    expect(result.exitCode).toBe(0);
+  });
+
   it("aborts on AbortSignal and kills the tree", async () => {
     writeFileSync(
       join(workspace.dir, "loop.js"),

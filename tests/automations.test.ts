@@ -120,6 +120,23 @@ describe("automation scheduler", () => {
     expect(scheduler.list()[0]!.runningSince).toBeUndefined();
   });
 
+  it("disables an interrupted run after the recovery lease expires instead of replaying it", () => {
+    const first = makeScheduler(async () => "done");
+    const record = first.add({ prompt: "may have external side effects", spec: { kind: "interval", minutes: 30 } });
+    const stored = first.list()[0]!;
+    stored.runningSince = new Date(T0.getTime() - 2 * 60 * MINUTE).toISOString();
+    store.save(first.list());
+
+    const restarted = makeScheduler(async () => "done");
+    expect(restarted.recoverInterruptedRuns()).toEqual([record.id]);
+    expect(restarted.list()[0]).toMatchObject({ enabled: false, runningSince: undefined });
+    expect(restarted.events().find((event) => event.type === "automation_interrupted")).toMatchObject({
+      type: "automation_interrupted",
+      id: record.id,
+      startedAt: stored.runningSince,
+    });
+  });
+
   it("restores nextRunAt from disk after a restart", async () => {
     const first = makeScheduler(async () => "done");
     const record = first.add({ prompt: "summarize the repo", spec: { kind: "interval", minutes: 30 } });

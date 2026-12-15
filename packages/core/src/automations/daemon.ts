@@ -142,8 +142,30 @@ export class AutomationDaemon {
     }
     mkdirSync(dirname(this.pidPath), { recursive: true });
     const lock: DaemonLock = { pid: process.pid, startedAt: this.now().toISOString() };
-    writeFileSync(this.pidPath, `${JSON.stringify(lock)}\n`, "utf8");
+    try {
+      // O_EXCL makes acquisition atomic when no stale lock exists; concurrent
+      // starters cannot both overwrite a freshly-created live lock.
+      writeFileSync(this.pidPath, `${JSON.stringify(lock)}\n`, { encoding: "utf8", flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        const current = readDaemonLock(this.pidPath);
+        const detail = current && pidAlive(current.pid)
+          ? "automation daemon already running: pid " + current.pid + " (started " + current.startedAt + ")"
+          : "automation daemon lock exists but could not be acquired safely; verify no daemon is running before removing the stale lock";
+        throw new HarnessError(detail, "daemon_locked");
+      }
+      throw error;
+    }
     this.lockHeld = true;
+    try {
+      const recovered = this.scheduler.recoverInterruptedRuns();
+      if (recovered.length > 0) {
+        this.logger.info(this.now().toISOString() + " recovered interrupted automations: " + recovered.join(", ") + " (disabled; manual re-enable required)");
+      }
+    } catch (error) {
+      this.releaseLock();
+      throw error;
+    }
     this.stopping = false;
     this.loopDone = this.loop();
     return lock;

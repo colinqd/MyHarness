@@ -1,5 +1,9 @@
 name: CI
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -10,23 +14,30 @@ permissions:
 
 jobs:
   build-test:
-    name: build and test (Node 22)
+    name: build and test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Node 22
+      - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node-version }}
 
       - name: Install dependencies
         run: npx --yes pnpm@10.18.3 install --frozen-lockfile
 
       - name: Build
         run: npx --yes pnpm@10.18.3 build
+
+      - name: Typecheck (including tests)
+        run: npx --yes pnpm@10.18.3 typecheck
 
       - name: Test
         run: npx --yes pnpm@10.18.3 test
