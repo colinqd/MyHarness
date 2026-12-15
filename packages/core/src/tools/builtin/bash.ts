@@ -29,7 +29,7 @@ export async function runShellCommand(
   options: { workspace: string; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ShellResult> {
   const backend = createDefaultSandboxBackend(options.workspace);
-  const result = await backend.exec({
+  const result = await new SandboxManager(backend).exec({
     command,
     cwd: options.workspace,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
