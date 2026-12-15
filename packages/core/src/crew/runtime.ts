@@ -4,6 +4,7 @@ import type { Artifact } from "../artifacts/types.js";
 import type { HarnessConfig } from "../config.js";
 import { HarnessError } from "../errors.js";
 import { PermissionEngine } from "../permissions/engine.js";
+import { JsonlAuditSink } from "../permissions/audit.js";
 import { createSafetyPolicy } from "../permissions/safety.js";
 import { loadToolRules } from "../permissions/rules.js";
 import type { SessionEventInput } from "../session/event-log.js";
@@ -422,8 +423,10 @@ export class CrewRuntime {
     tools.register(createSpawnCrewThreadTool({ crew: this, parentSession: session, crewDepth: 1 }));
     tools.register(createReportArtifactTool((artifact) => record.artifacts.push(artifact)));
     tools.register(createRaiseAskTool((ask) => record.asks.push(this.withExpiry(ask))));
+    const auditSink = new JsonlAuditSink(config.workspace);
     const permissions = new PermissionEngine({
       policy: createSafetyPolicy({ mode: config.safety.mode, rules: loadToolRules(config.workspace) }),
+      onAudit: (auditRecord) => auditSink.append(auditRecord),
     });
     const agent = new Agent({
       config,
