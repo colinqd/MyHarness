@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -106,6 +107,18 @@ describe("crew runtime", () => {
     expect(runtime.listThreads()).toHaveLength(1);
     expect(runtime.getStatus(result.threadId).status).toBe("idle");
     expect(sessionStore.list()).toHaveLength(2);
+  });
+
+  it("persists permission audit records for crew agent runs", async () => {
+    const provider = new MockProvider({
+      turns: [toolTurn("list", "crew-list", { path: "." }), textTurn("crew done")],
+    });
+    const result = await makeCrew(provider).spawn({ task, parentSession });
+    expect(result.failed).toBe(false);
+
+    const auditPath = join(workspace.dir, ".harness", "audit", "permissions.jsonl");
+    const records = readFileSync(auditPath, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
+    expect(records).toContainEqual(expect.objectContaining({ callId: "crew-list", tool: "list", allowed: true }));
   });
 
   it("refuses a nested crew spawn inside a crew thread", async () => {
