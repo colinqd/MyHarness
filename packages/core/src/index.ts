@@ -124,6 +124,7 @@ export {
   type SafetyMode,
   type SafetyModeSource,
 } from "./permissions/safety.js";
+export { JsonlAuditSink } from "./permissions/audit.js";
 export {
   PermissionEngine,
   type ApprovalHandler,
