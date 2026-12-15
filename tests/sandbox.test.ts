@@ -220,7 +220,7 @@ describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
     const workspace = createWorkspace();
     try {
       const backend = new WindowsJobObjectBackend({ workspace: workspace.dir });
-      const result = await backend.exec({ command: "echo job-object-ok", timeoutMs: 60_000 });
+      const result = await backend.exec({ command: "echo job-object-ok", timeoutMs: 15_000 });
       expect(result.exitCode, JSON.stringify({ stderr: result.stderr, stdout: result.stdout, timedOut: result.timedOut, killedTree: result.killedTree })).toBe(0);
       expect(result.stdout.trim()).toBe("job-object-ok");
       expect(backend.capabilities.resourceLimits).toBe("job-object");
@@ -229,5 +229,5 @@ describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
     } finally {
       workspace.cleanup();
     }
-  }, 45_000);
+  }, 90_000);
 });

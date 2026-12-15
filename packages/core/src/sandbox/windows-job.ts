@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { inspectBashCommand } from "../tools/bash-guard.js";
 import { assertWritablePath, resolveWorkspacePath, toDisplayPath } from "../tools/path.js";
 import { SandboxPolicyError } from "./manager.js";
@@ -96,12 +97,7 @@ public static class HarnessJobRunner {
         TerminateProcess(pi.hProcess, 125);
         return error;
       }
-      uint waitResult = WaitForSingleObject(pi.hProcess, 10000);
-      if (waitResult == 0x00000102) {
-        TerminateProcess(pi.hProcess, 124);
-        WaitForSingleObject(pi.hProcess, 5000);
-        return 124; // Child did not exit within the bounded supervisor wait.
-      }
+      uint waitResult = WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
       if (waitResult != 0) return Marshal.GetLastWin32Error();
       uint exitCode;
       if (!GetExitCodeProcess(pi.hProcess, out exitCode)) return Marshal.GetLastWin32Error();
@@ -121,7 +117,8 @@ public static class HarnessJobRunner {
  * filesystem access or network access and is not a replacement for Windows Sandbox/AppContainer.
  */
 export class WindowsJobObjectBackend implements SandboxBackend {
-  private static defaultAvailability: boolean | undefined;
+  private static readonly availability = new Map<string, boolean>();
+  private static readonly runnerAssemblies = new Map<string, string>();
   readonly name = "windows-job-object";
   readonly capabilities: SandboxCapabilities = {
     fsBoundary: "workspace-realpath",
@@ -154,17 +151,41 @@ export class WindowsJobObjectBackend implements SandboxBackend {
 
   static isAvailable(path?: string): boolean {
     if (process.platform !== "win32") return false;
-    if (!path && this.defaultAvailability !== undefined) return this.defaultAvailability;
     const executable = path ?? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const cached = this.availability.get(executable);
+    if (cached !== undefined) return cached;
     const available = existsSync(executable) && spawnSync(executable, ["-NoProfile", "-NonInteractive", "-Command", "exit 0"], { windowsHide: true, stdio: "ignore", timeout: 5_000 }).status === 0;
-    if (!path) this.defaultAvailability = available;
+    this.availability.set(executable, available);
     return available;
+  }
+
+
+  private static loadRunnerAssembly(powershellPath: string): string {
+    const cached = this.runnerAssemblies.get(powershellPath);
+    if (cached && existsSync(cached)) return cached;
+    const directory = mkdtempSync(join(tmpdir(), "harness-job-runner-"));
+    const assemblyPath = join(directory, "HarnessJobRunner.dll");
+    const path64 = Buffer.from(assemblyPath, "utf8").toString("base64");
+    const script = `$ErrorActionPreference = 'Stop'\\n$source = @'\\n${CSHARP}\\n'@\\n$assemblyPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${path64}'))\\nAdd-Type -TypeDefinition $source -Language CSharp -OutputAssembly $assemblyPath\\nif (-not (Test-Path -LiteralPath $assemblyPath)) { throw 'Job Object runner assembly was not created' }\\n`;
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    const result = spawnSync(powershellPath, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+      encoding: "utf8", windowsHide: true, timeout: 120_000,
+    });
+    if (result.error || result.status !== 0 || !existsSync(assemblyPath)) {
+      rmSync(directory, { recursive: true, force: true });
+      const detail = result.error?.message ?? result.stderr?.trim() ?? result.stdout?.trim() ?? `exit code ${result.status}`;
+      throw new SandboxPolicyError(`failed to compile Windows Job Object runner: ${detail}`);
+    }
+    this.runnerAssemblies.set(powershellPath, assemblyPath);
+    process.once("exit", () => { try { rmSync(directory, { recursive: true, force: true }); } catch { /* best-effort temp cleanup */ } });
+    return assemblyPath;
   }
 
   async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
     if (!WindowsJobObjectBackend.isAvailable(this.powershellPath)) throw new SandboxPolicyError("Windows PowerShell is unavailable; refusing host execution");
+    if (request.signal?.aborted) return emptyResult(performance.now(), true);
+    const runnerAssembly = WindowsJobObjectBackend.loadRunnerAssembly(this.powershellPath);
     const startedAt = performance.now();
-    if (request.signal?.aborted) return emptyResult(startedAt, true);
     const cwd = resolveWorkspacePath(this.workspace, request.cwd ?? ".");
     if (!existsSync(cwd)) throw new SandboxViolationError("sandbox cwd does not exist");
     const check = inspectBashCommand(request.command, this.workspace);
