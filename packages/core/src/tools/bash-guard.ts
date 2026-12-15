@@ -20,7 +20,7 @@ const DENY_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
 const ABSOLUTE_WINDOWS = /(^|[\s"'=,:(/\\])[A-Za-z]:[\\/]/;
 
 const PROTECTED_SAFETY_PATH =
-  /(harness\.config\.json|\.harness[\\/](?:config|safety)\.json|\.harness[\\/]sessions(?:[\\/]|$))/i;
+  /(harness\.config\.json|\.harness[\\/](?:config|safety)\.json|\.harness[\\/](?:sessions|audit)(?:[\\/]|$))/i;
 
 /**
  * The safety config and the append-only audit log must not be touched through the shell,
