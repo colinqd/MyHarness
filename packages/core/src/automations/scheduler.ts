@@ -3,6 +3,7 @@ import { Agent } from "../agent/agent.js";
 import type { HarnessConfig } from "../config.js";
 import { HarnessError } from "../errors.js";
 import { PermissionEngine } from "../permissions/engine.js";
+import { JsonlAuditSink } from "../permissions/audit.js";
 import { createSafetyPolicy } from "../permissions/safety.js";
 import { loadToolRules } from "../permissions/rules.js";
 import { costOf, loadPricing, type PriceTable } from "../pricing.js";
@@ -249,11 +250,15 @@ export class Scheduler {
       safetyMode: this.config.safety.mode,
       safetySource: this.config.safety.source,
     });
+    const auditSink = new JsonlAuditSink(config.workspace);
     const agent = new Agent({
       config,
       provider,
       tools: createDefaultRegistry({ maxOutputChars: this.config.toolOutputLimit }),
-      permissions: new PermissionEngine({ policy: createSafetyPolicy({ mode: config.safety.mode, rules: loadToolRules(config.workspace) }) }),
+      permissions: new PermissionEngine({
+        policy: createSafetyPolicy({ mode: config.safety.mode, rules: loadToolRules(config.workspace) }),
+        onAudit: (record) => auditSink.append(record),
+      }),
       session,
     });
     const result = await agent.runTurn(prompt, { signal });
