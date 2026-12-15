@@ -220,9 +220,9 @@ describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
     const workspace = createWorkspace();
     try {
       const backend = new WindowsJobObjectBackend({ workspace: workspace.dir });
-      const result = await backend.exec({ command: "node -e \"process.stdout.write('job-object-ok')\"", timeoutMs: 15_000 });
+      const result = await backend.exec({ command: "node -p process.version", timeoutMs: 15_000 });
       expect(result.exitCode, result.stderr).toBe(0);
-      expect(result.stdout).toContain("job-object-ok");
+      expect(result.stdout.trim()).toMatch(/^v\d+\./);
       expect(backend.capabilities.resourceLimits).toBe("job-object");
       expect(backend.capabilities.enforcement).toBe("partial");
       expect(result.networkEnforced).toBe(false);

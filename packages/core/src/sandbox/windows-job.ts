@@ -203,7 +203,12 @@ export class WindowsJobObjectBackend implements SandboxBackend {
         try {
           const result = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 10_000 });
           killedTree = result.status === 0;
-        } catch { killedTree = false; }
+          if (!killedTree) {
+            try { child.kill(); killedTree = true; } catch { killedTree = false; }
+          }
+        } catch {
+          try { child.kill(); killedTree = true; } catch { killedTree = false; }
+        }
       };
       const timer = setTimeout(() => { timedOut = true; kill(); forceTimer = setTimeout(() => finish(null), 3_000); }, timeoutMs);
       timer.unref?.();
