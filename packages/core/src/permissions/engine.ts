@@ -2,6 +2,7 @@ import type { PolicyVerdict, PermissionPolicy, PermissionRequest } from "./polic
 
 export interface AuthorizeRequest extends PermissionRequest {
   callId: string;
+  sessionId?: string;
 }
 
 export interface AuthorizeResult {
@@ -11,6 +12,7 @@ export interface AuthorizeResult {
   ruleId?: string;
   approver?: "policy" | "user" | "none";
   approved?: boolean;
+  approvalTimedOut?: boolean;
 }
 
 export type ApprovalHandler = (
@@ -22,11 +24,15 @@ export interface AuditRecord extends AuthorizeResult {
   at: string;
   tool: string;
   callId: string;
+  sessionId?: string;
 }
 
 export interface PermissionEngineOptions {
   policy: PermissionPolicy;
   approval?: ApprovalHandler;
+  /** Maximum time an interactive approval may remain pending. Defaults to 60 seconds. */
+  approvalTimeoutMs?: number;
+  /** Synchronous sink; exceptions fail closed and prevent tool execution. */
   onAudit?: (record: AuditRecord) => void;
 }
 
@@ -58,15 +64,42 @@ export class PermissionEngine {
         approver: "policy",
       };
     } else if (this.options.approval) {
-      const approved = await this.options.approval(request, verdict);
-      result = {
-        allowed: approved,
-        decision: "ask",
-        reason: approved ? `approved: ${verdict.reason}` : `rejected: ${verdict.reason}`,
-        ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}),
-        approver: "user",
-        approved,
-      };
+      const timeoutMs = this.options.approvalTimeoutMs ?? 60_000;
+      if (!Number.isFinite(timeoutMs) || timeoutMs < 1) {
+        throw new Error("approvalTimeoutMs must be a positive finite number");
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        Promise.resolve().then(() => this.options.approval!(request, verdict)).then((approved) => ({
+          kind: "resolved" as const,
+          approved,
+        })),
+        new Promise<{ kind: "timeout" }>((resolve) => {
+          timer = setTimeout(() => resolve({ kind: "timeout" }), timeoutMs);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+      if (outcome.kind === "timeout") {
+        result = {
+          allowed: false,
+          decision: "ask",
+          reason: `approval timed out after ${timeoutMs}ms; denied`,
+          ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}),
+          approver: "user",
+          approved: false,
+          approvalTimedOut: true,
+        };
+      } else {
+        result = {
+          allowed: outcome.approved,
+          decision: "ask",
+          reason: outcome.approved ? `approved: ${verdict.reason}` : `rejected: ${verdict.reason}`,
+          ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}),
+          approver: "user",
+          approved: outcome.approved,
+        };
+      }
     } else {
       result = {
         allowed: false,
@@ -82,6 +115,7 @@ export class PermissionEngine {
       at: new Date().toISOString(),
       tool: request.tool.name,
       callId: request.callId,
+      ...(request.sessionId ? { sessionId: request.sessionId } : {}),
     });
     return result;
   }
