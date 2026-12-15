@@ -174,7 +174,14 @@ export class AutomationDaemon {
         }
       }
     }
-    writeFileSync(this.pidPath, `${JSON.stringify(lock)}\n`, "utf8");
+    try {
+      writeFileSync(this.pidPath, `${JSON.stringify(lock)}\n`, { encoding: "utf8", flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new HarnessError("automation daemon lock was acquired by another process", "daemon_locked");
+      }
+      throw error;
+    }
     this.lockHeld = true;
     this.stopping = false;
     this.loopDone = this.loop();
