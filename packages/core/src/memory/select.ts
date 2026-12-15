@@ -27,11 +27,15 @@ export interface MemorySelection {
 export function selectMemories(entries: MemoryEntry[], options: SelectMemoriesOptions): MemorySelection {
   const query = options.query?.trim().toLowerCase();
   const tags = (options.tags ?? []).map((tag) => tag.trim().toLowerCase()).filter((tag) => tag !== "");
+  // The input order is the append order from MemoryStore. When two entries share
+  // a millisecond timestamp, prefer the later appended entry deterministically.
   const candidates = entries
-    .filter((entry) => (query ? matches(entry, query) : true))
-    .filter((entry) => tags.every((tag) => entry.tags.some((item) => item.toLowerCase() === tag)))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, options.limit ?? Number.MAX_SAFE_INTEGER);
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => (query ? matches(entry, query) : true))
+    .filter(({ entry }) => tags.every((tag) => entry.tags.some((item) => item.toLowerCase() === tag)))
+    .sort((a, b) => b.entry.createdAt.localeCompare(a.entry.createdAt) || b.index - a.index)
+    .slice(0, options.limit ?? Number.MAX_SAFE_INTEGER)
+    .map(({ entry }) => entry);
 
   const selected: MemoryEntry[] = [];
   let used = 0;

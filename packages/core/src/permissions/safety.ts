@@ -119,14 +119,11 @@ export function createSafetyPolicy(options: { mode: SafetyMode; rules?: ToolRule
   return {
     evaluate(request): PolicyVerdict {
       const { tool, input, workspace } = request;
-      // Explicit rules win: a deny rule is a hard no, an allow rule skips the mode
-      // table. This is how `mcp__github__*` gets allowlisted without also opening
-      // every other external tool.
+      // Explicit deny rules are evaluated first. Allow rules are evaluated only
+      // after immutable safety targets have been protected below.
       if (rules) {
         const denied = ruleFor(tool.name, rules.deny);
-        if (denied) return deny("rules.deny", `${tool.name} matches the deny rule ${denied}`);
-        const allowed = ruleFor(tool.name, rules.allow);
-        if (allowed) return allow("rules.allow", `${tool.name} matches the allow rule ${allowed}`);
+        if (denied) return deny("rules.deny", tool.name + " matches the deny rule " + denied);
       }
       const record = (input ?? {}) as Record<string, unknown>;
       const path = typeof record.path === "string" ? record.path : undefined;
@@ -137,6 +134,13 @@ export function createSafetyPolicy(options: { mode: SafetyMode; rules?: ToolRule
       }
       if (command !== undefined && isProtectedSafetyCommand(command)) {
         return deny("safety.immutable", "commands that touch the safety config or session audit log are not allowed");
+      }
+
+      // Explicit allow rules may skip the mode table, but never the immutable
+      // safety-config and session-audit boundaries above.
+      if (rules) {
+        const allowed = ruleFor(tool.name, rules.allow);
+        if (allowed) return allow("rules.allow", tool.name + " matches the allow rule " + allowed);
       }
 
       if (mode === "off") {

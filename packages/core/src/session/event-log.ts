@@ -312,6 +312,8 @@ export function parseSessionLine(line: string): SessionEvent | undefined {
     case "compaction":
     case "turn_end":
     case "error":
+    case "hook_denied":
+    case "hook_event":
       return value as SessionEvent;
     default:
       return undefined;

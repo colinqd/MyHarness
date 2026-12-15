@@ -45,9 +45,10 @@ describe("memory store and CLI", () => {
     const workspace = createWorkspace();
     try {
       const store = MemoryStore.inWorkspace(workspace.dir);
-      store.add({ text: "one", tags: ["alpha", "shared"] });
-      store.add({ text: "two", tags: ["beta"] });
-      store.add({ text: "three", tags: ["shared"] });
+      const sameMillisecond = new Date("2026-02-01T00:00:00.000Z");
+      store.add({ text: "one", tags: ["alpha", "shared"], now: sameMillisecond });
+      store.add({ text: "two", tags: ["beta"], now: sameMillisecond });
+      store.add({ text: "three", tags: ["shared"], now: sameMillisecond });
 
       expect(store.byTag("shared").map((item) => item.text)).toEqual(["one", "three"]);
       const listed = await smuggle(() => runMemoryCommand(["list", "--tag", "beta"], { cwd: workspace.dir }));

@@ -133,6 +133,34 @@ describe("safety.mode", () => {
     });
   });
 
+  it("does not let wildcard allow rules bypass immutable safety targets", async () => {
+    const policy = createSafetyPolicy({ mode: "off", rules: { allow: ["*"], deny: [] } });
+    const registry = createDefaultRegistry();
+    const write = registry.get("write") as ToolDefinition<unknown>;
+    const bash = registry.get("bash") as ToolDefinition<unknown>;
+
+    const protectedWrite = await policy.evaluate({
+      tool: write,
+      input: { path: ".harness/safety.json", content: '{"mode":"off"}' },
+      workspace: workspace.dir,
+    });
+    expect(protectedWrite).toMatchObject({ decision: "deny", ruleId: "safety.immutable" });
+
+    const protectedBash = await policy.evaluate({
+      tool: bash,
+      input: { command: "echo '{}' > harness.config.json" },
+      workspace: workspace.dir,
+    });
+    expect(protectedBash).toMatchObject({ decision: "deny", ruleId: "safety.immutable" });
+
+    const ordinaryWrite = await policy.evaluate({
+      tool: write,
+      input: { path: "src/allowed.txt", content: "ok" },
+      workspace: workspace.dir,
+    });
+    expect(ordinaryWrite).toMatchObject({ decision: "allow", ruleId: "rules.allow" });
+  });
+
   describe("off", () => {
     it("allows writes and reads outside the workspace plus commands every other mode blocks", async () => {
       expect((await evaluate("off", "write", { path: "../outside.txt", content: "x" })).decision).toBe("allow");

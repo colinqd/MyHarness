@@ -43,12 +43,16 @@ describe("append-only session log", () => {
     });
     session.append({ type: "tool_result", callId: "c1", name: "read", ok: true, content: "    1\talpha" });
     session.append({ type: "assistant_message", blocks: [{ type: "text", text: "done" }] });
+    session.append({ type: "hook_denied", hook: "guard", tool: "bash", reason: "blocked by hook" });
+    session.append({ type: "hook_event", hook: "audit", event: "preToolUse", outcome: "ok", ms: 2 });
 
     const resumed = store.resume(session.id);
     const messages = resumed.messages();
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
     expect(messages[2]).toMatchObject({ role: "tool", toolCallId: "c1", name: "read", content: "    1\talpha" });
-    expect(resumed.events).toHaveLength(5);
+    expect(resumed.events).toHaveLength(7);
+    expect(resumed.events.map((event) => event.type)).toContain("hook_denied");
+    expect(resumed.events.map((event) => event.type)).toContain("hook_event");
   });
 
   it("skips malformed trailing lines instead of losing the session", () => {
