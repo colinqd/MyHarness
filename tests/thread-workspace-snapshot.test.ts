@@ -48,6 +48,11 @@ describe("thread workspace snapshots", () => {
     expect(readFileSync(join(thread.workspace, "tracked.txt"), "utf8")).toBe("base\nstaged\nunstaged\n");
     expect(readFileSync(join(thread.workspace, "draft.txt"), "utf8")).toBe("untracked content\n");
     expect(readFileSync(join(workspace.dir, "tracked.txt"), "utf8")).toBe("base\nstaged\nunstaged\n");
+    const stagedPatch = execFileSync("git", ["diff", "--cached", "--", "tracked.txt"], { cwd: thread.workspace, encoding: "utf8" });
+    const unstagedPatch = execFileSync("git", ["diff", "--", "tracked.txt"], { cwd: thread.workspace, encoding: "utf8" });
+    expect(stagedPatch).toContain("+staged");
+    expect(stagedPatch).not.toContain("+unstaged");
+    expect(unstagedPatch).toContain("+unstaged");
 
     const snapshot = thread.events.find((event) => event.type === "workspace_snapshot");
     expect(snapshot).toMatchObject({ changedFiles: 1, untrackedFiles: 1, sourceWorkspace: workspace.dir });
