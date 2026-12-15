@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { HarnessError } from "../errors.js";
 
@@ -12,17 +12,17 @@ export interface WorkspaceSnapshotInfo {
   snapshotHash: string;
 }
 
-const MAX_UNTRACKED_FILES = 2_000;
+const MAX_SNAPSHOT_FILES = 2_000;
 const MAX_SINGLE_FILE_BYTES = 20 * 1024 * 1024;
-const MAX_TOTAL_UNTRACKED_BYTES = 100 * 1024 * 1024;
+const MAX_TOTAL_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 
-function git(cwd: string, args: string[], input?: string): string {
+function git(cwd: string, args: string[]): string {
   const result = spawnSync("git", args, {
     cwd,
     encoding: "utf8",
     timeout: 30_000,
+    maxBuffer: MAX_TOTAL_SNAPSHOT_BYTES + 20 * 1024 * 1024,
     windowsHide: true,
-    ...(input !== undefined ? { input } : {}),
   });
   if (result.error || result.status !== 0) {
     const detail = result.error?.message ?? ((result.stderr || "").trim() || `exit ${result.status ?? "?"}`);
@@ -31,10 +31,50 @@ function git(cwd: string, args: string[], input?: string): string {
   return result.stdout ?? "";
 }
 
+function safeParts(path: string): string[] {
+  const parts = path.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === ".." || part.includes("\\"))) {
+    throw new HarnessError(`workspace snapshot contains an unsafe path: ${path}`, "workspace_snapshot");
+  }
+  return parts;
+}
+
+function assertWithin(base: string, target: string, path: string, label: string): void {
+  const rel = relative(base, target);
+  if (rel === "" || rel === ".." || rel.startsWith(".." + sep)) {
+    throw new HarnessError(`workspace snapshot ${label} escapes its root: ${path}`, "workspace_snapshot");
+  }
+}
+
+function writeSnapshotFile(
+  sourcePath: string,
+  targetPath: string,
+  path: string,
+  hash: ReturnType<typeof createHash>,
+): number {
+  const stat = lstatSync(sourcePath);
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw new HarnessError(`workspace snapshot does not support non-regular files: ${path}`, "workspace_snapshot");
+  }
+  if (stat.size > MAX_SINGLE_FILE_BYTES) {
+    throw new HarnessError(`workspace snapshot file exceeds 20 MiB: ${path}`, "workspace_snapshot");
+  }
+  const bytes = readFileSync(sourcePath);
+  mkdirSync(dirname(targetPath), { recursive: true });
+  writeFileSync(targetPath, bytes, { mode: stat.mode & 0o777 });
+  if (process.platform !== "win32") {
+    try { chmodSync(targetPath, stat.mode & 0o777); } catch { /* preserve content if mode bits are unsupported */ }
+  }
+  hash.update(path);
+  hash.update("\0");
+  hash.update(bytes);
+  return bytes.byteLength;
+}
+
 /**
- * Replays tracked working-tree changes and copies non-ignored untracked files
- * from a source checkout into a freshly-created worktree. It never mutates the
- * source checkout. Limits prevent unexpectedly large snapshots.
+ * Copies the exact working-tree bytes for tracked changes and non-ignored
+ * untracked regular files into a fresh worktree. The source checkout is never
+ * mutated. Bounded sizes prevent accidental large workspace duplication.
  */
 export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspace: string): WorkspaceSnapshotInfo {
   const source = resolve(sourceWorkspace);
@@ -43,14 +83,13 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   const sourceCommit = git(sourceRoot, ["rev-parse", "HEAD"]).trim();
   const diff = git(sourceRoot, ["diff", "--binary", "HEAD"]);
   const changed = git(sourceRoot, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
-  if (diff !== "") git(target, ["apply", "--binary", "-"], diff);
-
   const untracked = git(sourceRoot, ["ls-files", "--full-name", "--others", "--exclude-standard", "-z"])
     .split("\0")
     .filter(Boolean)
     .filter((path) => !isExcluded(path));
-  if (untracked.length > MAX_UNTRACKED_FILES) {
-    throw new HarnessError(`workspace snapshot has too many untracked files (${untracked.length})`, "workspace_snapshot");
+
+  if (changed.length + untracked.length > MAX_SNAPSHOT_FILES) {
+    throw new HarnessError(`workspace snapshot has too many files (${changed.length + untracked.length})`, "workspace_snapshot");
   }
 
   const hash = createHash("sha256");
@@ -58,42 +97,54 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   hash.update("\0");
   hash.update(diff);
   let totalBytes = 0;
-  for (const path of untracked) {
-    const parts = path.split("/");
-    if (parts.some((part) => part === "" || part === "." || part === ".." || part.includes("\\"))) {
-      throw new HarnessError(`workspace snapshot contains an unsafe path: ${path}`, "workspace_snapshot");
-    }
+
+  // Copy tracked changes from the source working tree rather than relying on
+  // git apply's checkout filters; this preserves exact LF/CRLF bytes on Windows.
+  for (const path of changed) {
+    const parts = safeParts(path);
     const sourcePath = resolve(sourceRoot, ...parts);
-    const sourceRelative = relative(sourceRoot, sourcePath);
-    if (sourceRelative === "" || sourceRelative.startsWith(".." + sep) || sourceRelative === "..") {
-      throw new HarnessError(`workspace snapshot path escapes its source: ${path}`, "workspace_snapshot");
-    }
-    const stat = lstatSync(sourcePath);
-    if (!stat.isFile() || stat.isSymbolicLink()) {
-      throw new HarnessError(`workspace snapshot does not support untracked non-regular files: ${path}`, "workspace_snapshot");
-    }
-    if (stat.size > MAX_SINGLE_FILE_BYTES) {
-      throw new HarnessError(`workspace snapshot file exceeds 20 MiB: ${path}`, "workspace_snapshot");
-    }
-    totalBytes += stat.size;
-    if (totalBytes > MAX_TOTAL_UNTRACKED_BYTES) {
-      throw new HarnessError("workspace snapshot exceeds 100 MiB of untracked files", "workspace_snapshot");
-    }
     const targetPath = resolve(target, ...parts);
-    const targetRelative = relative(target, targetPath);
-    if (targetRelative === "" || targetRelative.startsWith(".." + sep) || targetRelative === "..") {
-      throw new HarnessError(`workspace snapshot destination escapes its worktree: ${path}`, "workspace_snapshot");
+    assertWithin(sourceRoot, sourcePath, path, "source path");
+    assertWithin(target, targetPath, path, "destination path");
+
+    let sourceStat;
+    try {
+      sourceStat = lstatSync(sourcePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (existsSync(targetPath)) {
+        const targetStat = lstatSync(targetPath);
+        if (targetStat.isDirectory()) {
+          throw new HarnessError(`workspace snapshot deletion collides with a directory: ${path}`, "workspace_snapshot");
+        }
+        unlinkSync(targetPath);
+      }
+      hash.update(path);
+      hash.update("\0deleted\0");
+      continue;
     }
-    mkdirSync(dirname(targetPath), { recursive: true });
-    copyFileSync(sourcePath, targetPath);
-    if (process.platform !== "win32") {
-      try { chmodSync(targetPath, stat.mode & 0o777); } catch { /* preserve content even if mode bits are unsupported */ }
+
+    if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
+      throw new HarnessError(`workspace snapshot does not support tracked non-regular files: ${path}`, "workspace_snapshot");
     }
-    hash.update(path);
-    hash.update("\0");
-    hash.update(String(stat.size));
-    hash.update("\0");
-    hash.update(readFileSync(sourcePath));
+    const size = writeSnapshotFile(sourcePath, targetPath, path, hash);
+    totalBytes += size;
+    if (totalBytes > MAX_TOTAL_SNAPSHOT_BYTES) {
+      throw new HarnessError("workspace snapshot exceeds 100 MiB", "workspace_snapshot");
+    }
+  }
+
+  for (const path of untracked) {
+    const parts = safeParts(path);
+    const sourcePath = resolve(sourceRoot, ...parts);
+    const targetPath = resolve(target, ...parts);
+    assertWithin(sourceRoot, sourcePath, path, "source path");
+    assertWithin(target, targetPath, path, "destination path");
+    const size = writeSnapshotFile(sourcePath, targetPath, path, hash);
+    totalBytes += size;
+    if (totalBytes > MAX_TOTAL_SNAPSHOT_BYTES) {
+      throw new HarnessError("workspace snapshot exceeds 100 MiB", "workspace_snapshot");
+    }
   }
 
   return {
@@ -105,12 +156,9 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   };
 }
 
-
 function isExcluded(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
   return normalized === ".harness" || normalized.startsWith(".harness/") ||
     normalized === ".git" || normalized.startsWith(".git/") ||
     normalized === "node_modules" || normalized.startsWith("node_modules/");
 }
-
-
