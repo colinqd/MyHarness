@@ -188,6 +188,7 @@ export interface PermissionEvent extends SessionEventBase {
   reason: string;
   ruleId?: string;
   approver?: "policy" | "user" | "none";
+  approvalTimedOut?: boolean;
   target?: string;
 }
 
