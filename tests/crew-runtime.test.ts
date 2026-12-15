@@ -117,7 +117,7 @@ describe("crew runtime", () => {
     expect(result.failed).toBe(false);
 
     const auditPath = join(workspace.dir, ".harness", "audit", "permissions.jsonl");
-    const records = readFileSync(auditPath, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
+    const records = readFileSync(auditPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     expect(records).toContainEqual(expect.objectContaining({ callId: "crew-list", tool: "list", allowed: true }));
   });
 
