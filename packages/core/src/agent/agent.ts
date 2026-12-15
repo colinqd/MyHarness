@@ -320,6 +320,7 @@ export class Agent {
             input: callInput,
             workspace: this.config.workspace,
             callId: call.id,
+            sessionId: session.id,
           });
           session.append({
             type: "permission",
@@ -330,6 +331,7 @@ export class Agent {
             reason: permission.reason,
             ...(permission.ruleId ? { ruleId: permission.ruleId } : {}),
             ...(permission.approver ? { approver: permission.approver } : {}),
+            ...(permission.approvalTimedOut ? { approvalTimedOut: true } : {}),
             ...(target ? { target } : {}),
           });
           emit({
