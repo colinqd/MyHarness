@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BwrapBackend,
+  WindowsJobObjectBackend,
   PathEscapeError,
   RestrictedDirectBackend,
   SandboxManager,
@@ -208,6 +209,25 @@ describe.skipIf(!canRunBwrap)("Linux bubblewrap backend", () => {
     } finally {
       workspace.cleanup();
       outside.cleanup();
+    }
+  });
+});
+
+
+const canRunWindowsJob = process.platform === "win32" && WindowsJobObjectBackend.isAvailable();
+describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
+  it("runs a command inside a process-count/memory/time constrained Job Object and reports partial isolation", async () => {
+    const workspace = createWorkspace();
+    try {
+      const backend = new WindowsJobObjectBackend({ workspace: workspace.dir });
+      const result = await backend.exec({ command: "node -e \"process.stdout.write('job-object-ok')\"", timeoutMs: 15_000 });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("job-object-ok");
+      expect(backend.capabilities.resourceLimits).toBe("job-object");
+      expect(backend.capabilities.enforcement).toBe("partial");
+      expect(result.networkEnforced).toBe(false);
+    } finally {
+      workspace.cleanup();
     }
   });
 });

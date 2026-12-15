@@ -83,3 +83,6 @@ Linux 首选 bubblewrap。后端使用 mount/user/PID/IPC/UTS namespace，将 wo
 `SandboxManager` 在调用后端前核对请求的最低隔离等级和网络能力。strict bash 要求 `enforcement: full` 且必须能够强制网络拒绝；不满足时返回策略拒绝，禁止静默降级。
 
 Windows 当前仍为 `restricted-direct / partial`。Job Object、受限令牌及 ACL 的真实集成需要 Windows 原生实现与 Windows runner/实机测试，不能将 taskkill 或普通 ACL 文档描述成完整沙箱。Linux namespace 隔离也不是 VM，仍需持续进行内核与逃逸安全评估。
+
+
+Windows M2 adds a Job Object process-control backend using suspended process creation followed by Job Object assignment before resume. It enforces active-process count, process memory and job CPU time, and uses kill-on-job-close for cleanup. Its capability remains `partial`: no restricted token/AppContainer, filesystem ACL boundary or network isolation is claimed. A full Windows hostile-code boundary remains outside this implementation and requires a supported Windows Sandbox/Hyper-V/AppContainer deployment target.

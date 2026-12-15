@@ -84,7 +84,7 @@ pnpm test   # 47 tests
 
 - 已新增 Linux bubblewrap 后端：mount/user/PID/IPC/UTS namespace、可选网络 namespace、只读系统挂载 + 独立可写 workspace、环境白名单与 rlimit。
 - 已新增 SandboxManager：按最低 enforcement 校验；strict bash 要求 full + 网络拒绝能力，不满足即 deny，不回退到 direct。
-- Agent 在 Linux 且 bwrap 可用时自动选择 bwrap；Windows 暂保留 restricted-direct（partial），Job Object/ACL 强隔离尚待独立 Windows 原生实现与实机验收。
+- Agent 在 Linux 且 bwrap 可用时自动选择 bwrap；Windows 在 PowerShell 可用时自动选择 Job Object 后端，限制进程数、单进程内存与 Job CPU 时间，并在任务结束/取消时清理进程树。Windows 文件系统 ACL/网络隔离仍未实现，能力诚实标记为 partial。
 - 权限规则持久化 + 审计 sink；审批超时策略；会话级信任。
 - 只读工具并行；写工具/ bash 串行；事件顺序稳定。
 - 工作区快照：fork/回放可复现文件状态；overflow 清理策略。

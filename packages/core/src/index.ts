@@ -7,6 +7,7 @@ export { Agent, type AgentOptions, type TurnResult } from "./agent/agent.js";
 export {
   RestrictedDirectBackend,
   BwrapBackend,
+  WindowsJobObjectBackend,
   SandboxManager,
   SandboxPolicyError,
   createDefaultSandboxBackend,

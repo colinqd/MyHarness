@@ -228,3 +228,10 @@ POC OK
 - Windows 目前仍是 `restricted-direct`，enforcement 为 `partial`；尚未完成 Job Object、受限令牌和 ACL 后端。strict 模式因此会拒绝在 Windows partial 后端执行 bash。
 - 生产部署必须验证内核 user namespace、bubblewrap 安装与启动权限；不可用时不会静默降级。
 
+
+
+## 10. Windows Job Object backend
+
+`WindowsJobObjectBackend` launches the command suspended, assigns it to a Windows Job Object, applies active-process, per-process memory and job CPU-time limits, and resumes it only after assignment succeeds. The Job Object uses `KILL_ON_JOB_CLOSE`; timeout/cancellation terminates the supervisor and closes the job, cleaning up associated processes.
+
+This backend remains `partial`: Job Objects constrain process lifecycle/resources, but do not provide filesystem ACL isolation or network isolation. It is not suitable as a strong boundary for hostile code. In strict mode, `SandboxManager` refuses it because it cannot meet the requested full enforcement and network-denial requirements.

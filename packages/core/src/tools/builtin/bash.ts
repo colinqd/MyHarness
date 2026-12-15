@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RestrictedDirectBackend } from "../../sandbox/restricted-direct.js";
+import { createDefaultSandboxBackend } from "../../sandbox/factory.js";
 import { SandboxManager } from "../../sandbox/manager.js";
 import type { SandboxBackend, SandboxExecResult } from "../../sandbox/types.js";
 import type { ToolDefinition } from "../../types.js";
@@ -28,7 +28,7 @@ export async function runShellCommand(
   command: string,
   options: { workspace: string; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ShellResult> {
-  const backend = new RestrictedDirectBackend({ workspace: options.workspace });
+  const backend = createDefaultSandboxBackend(options.workspace);
   const result = await backend.exec({
     command,
     cwd: options.workspace,
@@ -56,7 +56,7 @@ export const bashTool: ToolDefinition<BashInput> = {
     }
 
     const sandbox: SandboxBackend =
-      ctx.sandbox ?? new RestrictedDirectBackend({ workspace: ctx.workspace, enforceCommandGuard: ctx.safetyMode !== "off" });
+      ctx.sandbox ?? createDefaultSandboxBackend(ctx.workspace);
     const managedSandbox = new SandboxManager(sandbox);
     let result: SandboxExecResult;
     try {
