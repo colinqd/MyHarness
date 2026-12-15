@@ -536,7 +536,7 @@ export class ThreadRuntime {
     } else {
       reason = parent
         ? "parent workspace is not a git checkout; using an independent empty directory"
-        : "workspace is not a git checkout; using an independent empty directory";
+        : "当前目录不是 git 仓库，线程工作区为空";
     }
 
     mkdirSync(path, { recursive: true });
