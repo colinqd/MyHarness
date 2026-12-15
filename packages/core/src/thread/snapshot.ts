@@ -46,6 +46,33 @@ function assertWithin(base: string, target: string, path: string, label: string)
   }
 }
 
+function assertSafeParents(root: string, parts: string[], path: string, label: string): void {
+  let current = root;
+  for (const part of parts.slice(0, -1)) {
+    current = resolve(current, part);
+    try {
+      const stat = lstatSync(current);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new HarnessError(`workspace snapshot ${label} contains a symlink or non-directory parent: ${path}`, "workspace_snapshot");
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
+      throw error;
+    }
+  }
+}
+
+function assertSafeTargetLeaf(pathname: string, path: string): void {
+  try {
+    const stat = lstatSync(pathname);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new HarnessError(`workspace snapshot destination is not a regular file: ${path}`, "workspace_snapshot");
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 function writeSnapshotFile(
   sourcePath: string,
   targetPath: string,
@@ -106,6 +133,8 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
     const targetPath = resolve(target, ...parts);
     assertWithin(sourceRoot, sourcePath, path, "source path");
     assertWithin(target, targetPath, path, "destination path");
+    assertSafeParents(sourceRoot, parts, path, "source path");
+    assertSafeParents(target, parts, path, "destination path");
 
     let sourceStat;
     try {
@@ -127,6 +156,7 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
     if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
       throw new HarnessError(`workspace snapshot does not support tracked non-regular files: ${path}`, "workspace_snapshot");
     }
+    assertSafeTargetLeaf(targetPath, path);
     const size = writeSnapshotFile(sourcePath, targetPath, path, hash);
     totalBytes += size;
     if (totalBytes > MAX_TOTAL_SNAPSHOT_BYTES) {
