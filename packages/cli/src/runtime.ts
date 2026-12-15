@@ -3,6 +3,7 @@ import {
   MockProvider,
   OpenAIProvider,
   PermissionEngine,
+  JsonlAuditSink,
   createDefaultRegistry,
   createSafetyPolicy,
   loadToolRules,
@@ -138,9 +139,12 @@ export function createAgent(options: CreateAgentOptions): Agent {
   for (const tool of options.extraTools ?? []) tools.register(tool);
   const approval: ApprovalHandler | undefined =
     options.approval ?? (options.autoApprove ? async () => true : undefined);
+  const auditSink = new JsonlAuditSink(options.config.workspace);
   const permissions = new PermissionEngine({
     policy: createSafetyPolicy({ mode: options.config.safety.mode, rules: loadToolRules(options.config.workspace) }),
     ...(approval ? { approval } : {}),
+    approvalTimeoutMs: 60_000,
+    onAudit: (record) => auditSink.append(record),
   });
 
   return new Agent({
