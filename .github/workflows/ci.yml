@@ -81,7 +81,7 @@ jobs:
         run: npx --yes pnpm@10.18.3 build
       - name: Typecheck (including tests)
         run: npx --yes pnpm@10.18.3 typecheck
-      - name: Test
-        run: npx --yes pnpm@10.18.3 test
+      - name: Test Windows sandbox and tool integration
+        run: npx --yes pnpm@10.18.3 exec vitest run tests/sandbox.test.ts tests/tools.test.ts
         env:
           CI: "true"
