@@ -94,6 +94,30 @@ describe("append-only session log", () => {
     expect(store.resume(id).events.at(-1)).toMatchObject({ type: "user_message", text: "after migration", seq: 4 });
   });
 
+  it("does not rewrite a legacy log when malformed lines must be preserved", () => {
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    const id = "legacy-damaged";
+    mkdirSync(store.root, { recursive: true });
+    const path = store.pathFor(id);
+    const original = JSON.stringify({
+      seq: 1,
+      at: "2026-01-01T00:00:00.000Z",
+      type: "session",
+      id,
+      workspace: workspace.dir,
+      provider: "mock",
+      model: "mock-1",
+    }) + "\n{truncated json\n";
+    writeFileSync(path, original, "utf8");
+
+    const resumed = store.resume(id);
+    expect(resumed.startEvent()?.v).toBe(1);
+    expect(readFileSync(path, "utf8")).toBe(original);
+    expect(existsSync(`${path}.v0.bak`)).toBe(false);
+    expect(warning).toHaveBeenCalled();
+    warning.mockRestore();
+  });
+
   it("rejects session logs written by a newer unsupported schema", () => {
     const id = "future-v2";
     mkdirSync(store.root, { recursive: true });
