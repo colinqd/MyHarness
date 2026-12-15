@@ -76,14 +76,16 @@ public static class HarnessJobRunner {
 
       string shell = Environment.GetEnvironmentVariable("ComSpec");
       if (String.IsNullOrEmpty(shell)) shell = "cmd.exe";
-      string line = "\"" + shell + "\" /d /c " + command;
+      string line = shell + " /d /c " + command;
       STARTUPINFO si = new STARTUPINFO();
       si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
       si.dwFlags = 0x00000100;
       si.hStdInput = GetStdHandle(-10);
       si.hStdOutput = GetStdHandle(-11);
       si.hStdError = GetStdHandle(-12);
+      Console.Error.WriteLine("Launching Job Object command");
       if (!CreateProcess(shell, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x00000004 | 0x08000000, IntPtr.Zero, cwd, ref si, out pi)) { int error = Marshal.GetLastWin32Error(); Console.Error.WriteLine("CreateProcess failed: " + error); return error; }
+      Console.Error.WriteLine("Created child process " + pi.dwProcessId);
       if (!AssignProcessToJobObject(job, pi.hProcess)) {
         uint error = (uint)Marshal.GetLastWin32Error();
         Console.Error.WriteLine("AssignProcessToJobObject failed: " + error);
@@ -96,7 +98,8 @@ public static class HarnessJobRunner {
         TerminateProcess(pi.hProcess, 125);
         return error;
       }
-      WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+      uint waitResult = WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+      Console.Error.WriteLine("Child process wait completed: " + waitResult);
       uint exitCode;
       if (!GetExitCodeProcess(pi.hProcess, out exitCode)) return Marshal.GetLastWin32Error();
       return unchecked((int)exitCode);
