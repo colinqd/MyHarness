@@ -125,7 +125,7 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   hash.update(sourceCommit);
   hash.update("\0");
   hash.update(stagedDiff);
-  hash.update("\\0working-tree\\0");
+  hash.update("\0working-tree\0");
   hash.update(diff);
   // Apply the source index separately so staged and unstaged state remains distinct.
   if (stagedDiff !== "") git(target, ["apply", "--cached", "--binary", "-"], stagedDiff);
