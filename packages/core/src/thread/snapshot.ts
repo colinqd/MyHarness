@@ -54,11 +54,13 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   }
 
   const hash = createHash("sha256");
+  hash.update(sourceCommit);
+  hash.update("\0");
   hash.update(diff);
   let totalBytes = 0;
   for (const path of untracked) {
-    const parts = path.split(/[\\/]/);
-    if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    const parts = path.split("/");
+    if (parts.some((part) => part === "" || part === "." || part === ".." || part.includes("\\"))) {
       throw new HarnessError(`workspace snapshot contains an unsafe path: ${path}`, "workspace_snapshot");
     }
     const sourcePath = resolve(sourceRoot, ...parts);
