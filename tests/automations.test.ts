@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -135,6 +136,30 @@ describe("automation scheduler", () => {
       id: record.id,
       startedAt: stored.runningSince,
     });
+  });
+
+  it("persists permission audit records for scheduled agent runs", async () => {
+    const provider = new MockProvider({
+      turns: [
+        { message: { role: "assistant", content: [{ type: "tool_call", id: "automation-list", name: "list", input: { path: "." } }] } },
+        { message: { role: "assistant", content: [{ type: "text", text: "scheduled run complete" }] } },
+      ],
+    });
+    const scheduler = new Scheduler({
+      store,
+      runtime,
+      config,
+      provider,
+      now: () => T0,
+    });
+    scheduler.add({ prompt: "inspect workspace", spec: { kind: "interval", minutes: 1 } });
+    scheduler.tick(new Date(T0.getTime() + MINUTE));
+    await scheduler.whenIdle();
+
+    const auditPath = join(workspace.dir, ".harness", "audit", "permissions.jsonl");
+    expect(existsSync(auditPath)).toBe(true);
+    const records = readFileSync(auditPath, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
+    expect(records).toContainEqual(expect.objectContaining({ callId: "automation-list", tool: "list", allowed: true }));
   });
 
   it("restores nextRunAt from disk after a restart", async () => {
