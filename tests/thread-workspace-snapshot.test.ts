@@ -21,8 +21,15 @@ function initRepository(root: string): void {
 
 describe("thread workspace snapshots", () => {
   let workspace: TestWorkspace;
+  let worktreePaths: string[] = [];
 
-  afterEach(() => workspace.cleanup());
+  afterEach(() => {
+    for (const path of worktreePaths) {
+      try { execFileSync("git", ["worktree", "remove", "--force", path], { cwd: workspace.dir, stdio: "ignore" }); } catch { /* already removed */ }
+    }
+    worktreePaths = [];
+    workspace.cleanup();
+  });
 
   it("copies staged, unstaged and untracked source changes into a child worktree", () => {
     workspace = createWorkspace();
@@ -35,6 +42,7 @@ describe("thread workspace snapshots", () => {
 
     const runtime = new ThreadRuntime({ workspaceRoot: workspace.dir });
     const thread = runtime.createThread({ title: "dirty root snapshot", task });
+    worktreePaths.push(thread.workspace);
 
     expect(thread.startEvent()?.workspaceKind).toBe("worktree");
     expect(readFileSync(join(thread.workspace, "tracked.txt"), "utf8")).toBe("base\nstaged\nunstaged\n");
@@ -54,10 +62,12 @@ describe("thread workspace snapshots", () => {
     initRepository(workspace.dir);
     const runtime = new ThreadRuntime({ workspaceRoot: workspace.dir });
     const parent = runtime.createThread({ title: "parent", task });
+    worktreePaths.push(parent.workspace);
 
     writeFileSync(join(parent.workspace, "tracked.txt"), "parent working copy\n", "utf8");
     writeFileSync(join(parent.workspace, "parent-only.txt"), "created by parent\n", "utf8");
     const child = runtime.createThread({ title: "child", parentId: parent.id, task });
+    worktreePaths.push(child.workspace);
 
     expect(child.startEvent()?.workspaceKind).toBe("worktree");
     expect(readFileSync(join(child.workspace, "tracked.txt"), "utf8")).toBe("parent working copy\n");
