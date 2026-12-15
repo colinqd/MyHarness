@@ -86,6 +86,7 @@ export {
 } from "./providers/retry.js";
 export { Session, SessionStore, newSessionId, type SessionCreateOptions, type SessionInfo } from "./session/store.js";
 export { migrateSessionEvents, type SessionMigrationResult } from "./session/migrations.js";
+export { pruneOverflowDirectory, type OverflowPruneResult, type OverflowRetentionOptions } from "./overflow.js";
 export {
   SESSION_FORMAT_VERSION,
   eventsToMessages,
