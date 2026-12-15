@@ -96,7 +96,14 @@ export function pruneOverflowDirectory(
   let removedFiles = 0;
   let removedBytes = 0;
 
-  for (const name of readdirSync(directory)) {
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch (error) {
+    return emptyResult(error instanceof Error ? error.message : String(error));
+  }
+
+  for (const name of names) {
     if (!name.endsWith(".log") || name.includes("/") || name.includes("\\")) continue;
     const path = resolve(directory, name);
     try {
