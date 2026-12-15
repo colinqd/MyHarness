@@ -17,6 +17,7 @@ import type {
   CompletionResult,
   Provider,
   ToolCallBlock,
+  ToolDefinition,
   ToolResult,
   TurnEndReason,
   Usage,
@@ -64,6 +65,25 @@ export interface TurnResult {
 
 /** The same call failing this many times in a row is a stuck loop, not progress. */
 const MAX_IDENTICAL_FAILURES = 3;
+const MAX_PARALLEL_READ_TOOLS = 4;
+
+interface PreparedToolCall {
+  call: ToolCallBlock;
+  tool?: ToolDefinition<unknown>;
+  callInput: unknown;
+  hookDenied?: { hook: string; reason: string };
+  immediateResult?: ToolResult;
+}
+
+function isReadOnlyTool(tool: ToolDefinition<unknown> | undefined): boolean {
+  return Boolean(
+    tool &&
+    tool.risk === "low" &&
+    tool.idempotent &&
+    tool.capabilities.length > 0 &&
+    tool.capabilities.every((capability) => capability === "fs.read"),
+  );
+}
 
 function stableToolKey(input: unknown): string {
   try {
@@ -191,6 +211,135 @@ export class Agent {
       return { sessionId: session.id, reason, text: lastText, steps, usage: session.usage() };
     };
 
+    const prepareCall = async (call: ToolCallBlock): Promise<PreparedToolCall> => {
+      emit({ type: "tool_start", callId: call.id, name: call.name, input: call.input });
+      const tool = tools.get(call.name);
+      let callInput = call.input as unknown;
+      let hookDenied: { hook: string; reason: string } | undefined;
+      if (tool) {
+        const pre = await this.runPreToolHooks(call.name, callInput);
+        callInput = pre.input;
+        hookDenied = pre.denied;
+      }
+      if (hookDenied) {
+        session.append({
+          type: "hook_denied",
+          hook: hookDenied.hook,
+          tool: call.name,
+          reason: hookDenied.reason,
+        });
+        return {
+          call,
+          tool,
+          callInput,
+          hookDenied,
+          immediateResult: { content: `hook ${hookDenied.hook} denied ${call.name}: ${hookDenied.reason}`, isError: true },
+        };
+      }
+      if (!tool) {
+        return { call, callInput, immediateResult: { content: `unknown tool: ${call.name}`, isError: true } };
+      }
+
+      const target = summarizeTarget(callInput as Record<string, unknown>);
+      session.append({
+        type: "permission_asked",
+        callId: call.id,
+        tool: call.name,
+        risk: tool.risk,
+        ...(target ? { target } : {}),
+      });
+      const permission = await permissions.authorize({
+        tool,
+        input: callInput,
+        workspace: this.config.workspace,
+        callId: call.id,
+        sessionId: session.id,
+      });
+      session.append({
+        type: "permission",
+        callId: call.id,
+        tool: call.name,
+        decision: permission.decision,
+        allowed: permission.allowed,
+        reason: permission.reason,
+        ...(permission.ruleId ? { ruleId: permission.ruleId } : {}),
+        ...(permission.approver ? { approver: permission.approver } : {}),
+        ...(permission.approvalTimedOut ? { approvalTimedOut: true } : {}),
+        ...(target ? { target } : {}),
+      });
+      emit({
+        type: "permission",
+        callId: call.id,
+        tool: call.name,
+        allowed: permission.allowed,
+        reason: permission.reason,
+      });
+      return {
+        call,
+        tool,
+        callInput,
+        ...(!permission.allowed
+          ? { immediateResult: { content: `permission denied: ${permission.reason}`, isError: true } }
+          : {}),
+      };
+    };
+
+    const executePrepared = async (prepared: PreparedToolCall): Promise<ToolResult> => {
+      if (prepared.immediateResult) return prepared.immediateResult;
+      const startedAt = Date.now();
+      const result = await tools.execute(
+        prepared.call.name,
+        prepared.callInput,
+        {
+          workspace: this.config.workspace,
+          sessionId: session.id,
+          overflowDir,
+          sandbox: this.sandbox,
+          safetyMode: this.config.safety.mode,
+          ...(signal ? { signal } : {}),
+        },
+        prepared.call.id,
+      );
+      result.metadata = { ...result.metadata, durationMs: Date.now() - startedAt };
+      return result;
+    };
+
+    const finalizeCall = async (prepared: PreparedToolCall, initial: ToolResult): Promise<ToolResult> => {
+      let result = initial;
+      if (prepared.tool && !prepared.hookDenied) {
+        const post = await this.runPostToolHooks(prepared.call.name, prepared.callInput, result);
+        result = { ...result, content: post.content, isError: post.isError };
+      }
+      session.append({
+        type: "tool_result",
+        callId: prepared.call.id,
+        name: prepared.call.name,
+        ok: !result.isError,
+        content: result.content,
+        ...(typeof result.metadata?.durationMs === "number" ? { durationMs: result.metadata.durationMs } : {}),
+      });
+      emit({
+        type: "tool_end",
+        callId: prepared.call.id,
+        name: prepared.call.name,
+        ok: !result.isError,
+        output: result.content,
+      });
+      return result;
+    };
+
+    const updateFailureStreak = (call: ToolCallBlock, result: ToolResult): void => {
+      if (!result.isError) {
+        failedCall = undefined;
+        return;
+      }
+      const key = call.name + ":" + stableToolKey(call.input);
+      failedCall =
+        failedCall?.key === key
+          ? { key, count: failedCall.count + 1, name: call.name, content: result.content }
+          : { key, count: 1, name: call.name, content: result.content };
+    };
+
     while (steps < this.config.maxSteps) {
       if (signal?.aborted) return finish("aborted");
 
@@ -283,109 +432,40 @@ export class Agent {
       const calls = message.content.filter((block): block is ToolCallBlock => block.type === "tool_call");
       if (calls.length === 0) return finish(completion.stopReason === "length" ? "length" : "completed");
 
-      for (const call of calls) {
+      let callIndex = 0;
+      while (callIndex < calls.length) {
         if (signal?.aborted) return finish("aborted");
-        emit({ type: "tool_start", callId: call.id, name: call.name, input: call.input });
-
-        const tool = tools.get(call.name);
-        let result: ToolResult;
-        let callInput = call.input as unknown;
-        let hookDenied: { hook: string; reason: string } | undefined;
-        if (tool) {
-          const pre = await this.runPreToolHooks(call.name, callInput);
-          callInput = pre.input;
-          hookDenied = pre.denied;
-        }
-        if (hookDenied) {
-          session.append({
-            type: "hook_denied",
-            hook: hookDenied.hook,
-            tool: call.name,
-            reason: hookDenied.reason,
-          });
-          result = { content: `hook ${hookDenied.hook} denied ${call.name}: ${hookDenied.reason}`, isError: true };
-        } else if (!tool) {
-          result = { content: `unknown tool: ${call.name}`, isError: true };
-        } else {
-          const target = summarizeTarget(callInput as Record<string, unknown>);
-          session.append({
-            type: "permission_asked",
-            callId: call.id,
-            tool: call.name,
-            risk: tool.risk,
-            ...(target ? { target } : {}),
-          });
-          const permission = await permissions.authorize({
-            tool,
-            input: callInput,
-            workspace: this.config.workspace,
-            callId: call.id,
-            sessionId: session.id,
-          });
-          session.append({
-            type: "permission",
-            callId: call.id,
-            tool: call.name,
-            decision: permission.decision,
-            allowed: permission.allowed,
-            reason: permission.reason,
-            ...(permission.ruleId ? { ruleId: permission.ruleId } : {}),
-            ...(permission.approver ? { approver: permission.approver } : {}),
-            ...(permission.approvalTimedOut ? { approvalTimedOut: true } : {}),
-            ...(target ? { target } : {}),
-          });
-          emit({
-            type: "permission",
-            callId: call.id,
-            tool: call.name,
-            allowed: permission.allowed,
-            reason: permission.reason,
-          });
-
-          if (!permission.allowed) {
-            result = { content: `permission denied: ${permission.reason}`, isError: true };
-          } else {
-            const startedAt = Date.now();
-            result = await tools.execute(
-              call.name,
-              callInput,
-              {
-                workspace: this.config.workspace,
-                sessionId: session.id,
-                overflowDir,
-                sandbox: this.sandbox,
-                safetyMode: this.config.safety.mode,
-                ...(signal ? { signal } : {}),
-              },
-              call.id,
-            );
-            result.metadata = { ...result.metadata, durationMs: Date.now() - startedAt };
+        const nextCall = calls[callIndex]!;
+        if (isReadOnlyTool(tools.get(nextCall.name))) {
+          const batch: ToolCallBlock[] = [];
+          while (
+            callIndex < calls.length &&
+            batch.length < MAX_PARALLEL_READ_TOOLS &&
+            isReadOnlyTool(tools.get(calls[callIndex]!.name))
+          ) {
+            batch.push(calls[callIndex]!);
+            callIndex += 1;
           }
-        }
 
-        if (tool && !hookDenied) {
-          const post = await this.runPostToolHooks(call.name, callInput, result);
-          result = { ...result, content: post.content, isError: post.isError };
-        }
-
-        session.append({
-          type: "tool_result",
-          callId: call.id,
-          name: call.name,
-          ok: !result.isError,
-          content: result.content,
-          ...(typeof result.metadata?.durationMs === "number" ? { durationMs: result.metadata.durationMs } : {}),
-        });
-        emit({ type: "tool_end", callId: call.id, name: call.name, ok: !result.isError, output: result.content });
-
-        if (!result.isError) {
-          failedCall = undefined;
+          // Prepare permissions and append decision events in provider order.
+          // Only the actual read-only executions run concurrently.
+          const prepared: PreparedToolCall[] = [];
+          for (const call of batch) {
+            if (signal?.aborted) return finish("aborted");
+            prepared.push(await prepareCall(call));
+          }
+          const executed = await Promise.all(prepared.map((item) => executePrepared(item)));
+          for (let index = 0; index < prepared.length; index += 1) {
+            const result = await finalizeCall(prepared[index]!, executed[index]!);
+            updateFailureStreak(prepared[index]!.call, result);
+          }
         } else {
-          const key = call.name + ":" + stableToolKey(call.input);
-          failedCall =
-            failedCall?.key === key
-              ? { key, count: failedCall.count + 1, name: call.name, content: result.content }
-              : { key, count: 1, name: call.name, content: result.content };
+          // Writes, edits, shell commands and mixed/unknown capabilities remain serial.
+          callIndex += 1;
+          const prepared = await prepareCall(nextCall);
+          const executed = await executePrepared(prepared);
+          const result = await finalizeCall(prepared, executed);
+          updateFailureStreak(nextCall, result);
         }
       }
 
