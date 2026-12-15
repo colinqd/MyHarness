@@ -526,12 +526,24 @@ export class ThreadRuntime {
       }
 
       if (worktreeCreated) {
-        spawnSync("git", ["worktree", "remove", "--force", path], {
+        const removed = spawnSync("git", ["worktree", "remove", "--force", path], {
           cwd: base, encoding: "utf8", timeout: 15_000, windowsHide: true,
         });
-        spawnSync("git", ["branch", "-D", branch], {
+        if (removed.error || removed.status !== 0) {
+          throw new HarnessError(
+            `workspace snapshot failed and its temporary worktree could not be removed: ${(removed.stderr ?? "").trim() || removed.error?.message || "unknown git error"}`,
+            "workspace_snapshot_cleanup",
+          );
+        }
+        const deleted = spawnSync("git", ["branch", "-D", branch], {
           cwd: base, encoding: "utf8", timeout: 15_000, windowsHide: true,
         });
+        if (deleted.error || deleted.status !== 0) {
+          throw new HarnessError(
+            `workspace snapshot failed and its temporary branch could not be removed: ${(deleted.stderr ?? "").trim() || deleted.error?.message || "unknown git error"}`,
+            "workspace_snapshot_cleanup",
+          );
+        }
       }
     } else {
       reason = parent
@@ -543,7 +555,7 @@ export class ThreadRuntime {
     return { path, kind: "directory", ...(reason ? { reason } : {}) };
   }
 
-    private assertNotArchived(thread: Thread): void {
+  private assertNotArchived(thread: Thread): void {
     if (thread.status === "archived") {
       throw new HarnessError(`thread is archived: ${thread.id}`, "thread_archived");
     }
