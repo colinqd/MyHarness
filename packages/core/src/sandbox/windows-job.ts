@@ -172,7 +172,14 @@ export class WindowsJobObjectBackend implements SandboxBackend {
     const directory = mkdtempSync(join(tmpdir(), "harness-job-runner-"));
     const assemblyPath = join(directory, "HarnessJobRunner.dll");
     const path64 = Buffer.from(assemblyPath, "utf8").toString("base64");
-    const script = `$ErrorActionPreference = 'Stop'\\n$source = @'\\n${CSHARP}\\n'@\\n$assemblyPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${path64}'))\\nAdd-Type -TypeDefinition $source -Language CSharp -OutputAssembly $assemblyPath\\nif (-not (Test-Path -LiteralPath $assemblyPath)) { throw 'Job Object runner assembly was not created' }\\n`;
+    const script = `$ErrorActionPreference = 'Stop'
+$source = @'
+${CSHARP}
+'@
+$assemblyPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${path64}'))
+Add-Type -TypeDefinition $source -Language CSharp -OutputAssembly $assemblyPath
+if (-not (Test-Path -LiteralPath $assemblyPath)) { throw 'Job Object runner assembly was not created' }
+`;
     const encoded = Buffer.from(script, "utf16le").toString("base64");
     const result = spawnSync(powershellPath, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
       encoding: "utf8", windowsHide: true, timeout: 120_000,
