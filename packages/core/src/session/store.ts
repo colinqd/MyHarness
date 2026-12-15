@@ -157,14 +157,14 @@ export class SessionStore {
 
     const migration = migrateSessionEvents(parsed.events);
     if (migration.migrated && parsed.skippedLines === 0) {
-      this.persistMigration(path, raw, migration.events, migration.fromVersion);
+      this.persistMigration(path, migration.events, migration.fromVersion);
     } else if (migration.migrated && parsed.skippedLines > 0) {
       process.emitWarning(`session ${id}: migration applied in memory but not persisted because malformed lines must be preserved`);
     }
     return new Session(id, path, migration.events);
   }
 
-  private persistMigration(path: string, original: string, events: SessionEvent[], fromVersion: number): void {
+  private persistMigration(path: string, events: SessionEvent[], fromVersion: number): void {
     const backupPath = `${path}.v${fromVersion}.bak`;
     const temporaryPath = `${path}.migrate-${randomBytes(4).toString("hex")}`;
     try {
@@ -177,8 +177,6 @@ export class SessionStore {
       const message = error instanceof Error ? error.message : String(error);
       throw new HarnessError(`could not persist session migration: ${message}`, "session_migration_write");
     }
-    // Keep the original string referenced until the atomic replacement succeeds.
-    void original;
   }
 
   fork(id: string, upToSeq?: number): Session {
