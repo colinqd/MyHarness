@@ -46,7 +46,7 @@ describe("agent tool concurrency", () => {
     const builtins = createDefaultRegistry();
     const readSchema = builtins.get("read")!.inputSchema;
     const writeSchema = builtins.get("write")!.inputSchema;
-    for (const name of ["read-one", "read-two"]) {
+    for (const name of ["read-one", "read-two", "read-three", "read-four", "read-five"]) {
       registry.register(makeTool(name, "low", ["fs.read"], true, readSchema, async () => {
         activeReads += 1;
         maxActiveReads = Math.max(maxActiveReads, activeReads);
@@ -79,6 +79,9 @@ describe("agent tool concurrency", () => {
             content: [
               { type: "tool_call", id: "r1", name: "read-one", input: { path: "read-one.txt" } },
               { type: "tool_call", id: "r2", name: "read-two", input: { path: "read-two.txt" } },
+              { type: "tool_call", id: "r3", name: "read-three", input: { path: "read-three.txt" } },
+              { type: "tool_call", id: "r4", name: "read-four", input: { path: "read-four.txt" } },
+              { type: "tool_call", id: "r5", name: "read-five", input: { path: "read-five.txt" } },
               { type: "tool_call", id: "w1", name: "write-one", input: { path: "write-one.txt", content: "x" } },
               { type: "tool_call", id: "w2", name: "write-two", input: { path: "write-two.txt", content: "x" } },
             ],
@@ -97,11 +100,14 @@ describe("agent tool concurrency", () => {
 
     const result = await agent.runTurn("run the tool batch");
     expect(result.reason).toBe("completed");
-    expect(maxActiveReads).toBe(2);
+    expect(maxActiveReads).toBe(4);
     expect(maxActiveWrites).toBe(1);
     expect(session.events.filter((event) => event.type === "tool_result").map((event) => event.callId)).toEqual([
       "r1",
       "r2",
+      "r3",
+      "r4",
+      "r5",
       "w1",
       "w2",
     ]);
