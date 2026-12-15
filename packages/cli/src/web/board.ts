@@ -276,6 +276,8 @@ function threadSummary(event: ThreadEvent): string {
       return event.task.goal;
     case "workspace_fallback":
       return `fell back to a directory: ${event.reason}`;
+    case "workspace_snapshot":
+      return `snapshot ${event.changedFiles} tracked / ${event.untrackedFiles} untracked (${event.snapshotHash.slice(0, 12)})`;
     case "waiting":
       return event.reason;
     case "run_started":
