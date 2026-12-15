@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { HarnessError } from "../errors.js";
 import type { ThreadWorkspaceKind } from "./events.js";
+import { captureWorkspaceSnapshot, type WorkspaceSnapshotInfo } from "./snapshot.js";
 import { loadPricing } from "../pricing.js";
 import { Thread, ThreadStore, newThreadId, type ThreadInfo, type ThreadMessage } from "./store.js";
 import {
@@ -76,6 +77,7 @@ interface IsolatedWorkspace {
   kind: ThreadWorkspaceKind;
   /** Set when a worktree was wanted but the fallback directory was used instead. */
   reason?: string;
+  snapshot?: WorkspaceSnapshotInfo;
 }
 
 type ChildOutcome = { ok: true; report: Report } | { ok: false; error: string; report: Report };
@@ -149,6 +151,9 @@ export class ThreadRuntime {
     });
     if (workspace.reason) {
       thread.append({ type: "workspace_fallback", path: workspace.path, reason: workspace.reason });
+    }
+    if (workspace.snapshot) {
+      thread.append({ type: "workspace_snapshot", ...workspace.snapshot });
     }
     if (task) thread.append({ type: "task", task });
 
@@ -487,33 +492,58 @@ export class ThreadRuntime {
 
     const path = join(this.threadRoot, id, "workspace");
     mkdirSync(dirname(path), { recursive: true });
-
-    // Default: branch a worktree off the current checkout so the thread sees the
-    // repository. A parent thread that already runs in a worktree keeps that
-    // worktree's tree, which is the same repository.
-    const base = this.repoRoot ?? (parent ? detectRepoRoot(parent.workspace) : undefined);
+    const sourceWorkspace = parent?.workspace ?? this.workspaceRoot;
+    // A child must branch from its parent checkout, not the root checkout.
+    const base = parent ? detectRepoRoot(sourceWorkspace) : this.repoRoot;
     let reason: string | undefined;
+
     if (base) {
-      const branch = `harness/${id}`;
+      const branch = "harness/" + id;
+      let worktreeCreated = false;
       try {
-        const result = spawnSync("git", ["worktree", "add", "-b", branch, path, "HEAD"], {
-          cwd: base,
-          encoding: "utf8",
-          timeout: 15_000,
-          windowsHide: true,
+        const head = spawnSync("git", ["rev-parse", "HEAD"], {
+          cwd: sourceWorkspace, encoding: "utf8", timeout: 15_000, windowsHide: true,
         });
-        if (result.status === 0 && existsSync(path)) return { path, kind: "worktree" };
-        reason = `git worktree add failed (exit ${result.status ?? "?"}): ${(result.stderr ?? "").trim() || "no stderr"}`;
+        if (head.status !== 0 || !head.stdout.trim()) {
+          throw new Error((head.stderr ?? "").trim() || "could not resolve source HEAD");
+        }
+        const result = spawnSync("git", ["worktree", "add", "-b", branch, path, head.stdout.trim()], {
+          cwd: base, encoding: "utf8", timeout: 30_000, windowsHide: true,
+        });
+        if (result.status !== 0 || !existsSync(path)) {
+          reason = "git worktree add failed (exit " + (result.status ?? "?") + "): " + ((result.stderr ?? "").trim() || "no stderr");
+        } else {
+          worktreeCreated = true;
+          try {
+            const snapshot = captureWorkspaceSnapshot(sourceWorkspace, path);
+            return { path, kind: "worktree", snapshot };
+          } catch (error) {
+            reason = "workspace snapshot failed: " + (error instanceof Error ? error.message : String(error));
+          }
+        }
       } catch (error) {
-        reason = `git worktree add threw: ${error instanceof Error ? error.message : String(error)}`;
+        reason = "workspace snapshot setup failed: " + (error instanceof Error ? error.message : String(error));
       }
+
+      if (worktreeCreated) {
+        spawnSync("git", ["worktree", "remove", "--force", path], {
+          cwd: base, encoding: "utf8", timeout: 15_000, windowsHide: true,
+        });
+        spawnSync("git", ["branch", "-D", branch], {
+          cwd: base, encoding: "utf8", timeout: 15_000, windowsHide: true,
+        });
+      }
+    } else {
+      reason = parent
+        ? "parent workspace is not a git checkout; using an independent empty directory"
+        : "workspace is not a git checkout; using an independent empty directory";
     }
 
     mkdirSync(path, { recursive: true });
     return { path, kind: "directory", ...(reason ? { reason } : {}) };
   }
 
-  private assertNotArchived(thread: Thread): void {
+    private assertNotArchived(thread: Thread): void {
     if (thread.status === "archived") {
       throw new HarnessError(`thread is archived: ${thread.id}`, "thread_archived");
     }
