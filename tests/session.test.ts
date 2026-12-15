@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionStore } from "@harness/core";
@@ -68,6 +68,7 @@ describe("append-only session log", () => {
 
   it("migrates unversioned session logs atomically and preserves a backup", () => {
     const id = "legacy-v0";
+    mkdirSync(store.root, { recursive: true });
     const path = store.pathFor(id);
     const legacyLines = [
       { seq: 1, at: "2026-01-01T00:00:00.000Z", type: "session", id, workspace: workspace.dir, provider: "mock", model: "mock-1" },
@@ -95,6 +96,7 @@ describe("append-only session log", () => {
 
   it("rejects session logs written by a newer unsupported schema", () => {
     const id = "future-v2";
+    mkdirSync(store.root, { recursive: true });
     const path = store.pathFor(id);
     writeFileSync(path, JSON.stringify({
       seq: 1,
