@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createDefaultRegistry, type ToolContext, type ToolRegistry } from "@harness/core";
+import { BwrapBackend, createDefaultRegistry, type ToolContext, type ToolRegistry } from "@harness/core";
 import { createWorkspace, type TestWorkspace } from "./helpers.js";
 
 describe("built-in tools", () => {
@@ -95,7 +95,8 @@ describe("built-in tools", () => {
 
     const cwd = await registry.execute("bash", { command: 'node -p "process.cwd()"' }, ctx, "c11");
     expect(cwd.isError).toBeFalsy();
-    expect(cwd.content.toLowerCase()).toContain(workspace.dir.toLowerCase());
+    const expectedCwd = process.platform === "linux" && BwrapBackend.isAvailable() ? "/workspace" : workspace.dir;
+    expect(cwd.content.toLowerCase()).toContain(expectedCwd.toLowerCase());
   });
 
   it("rejects bash commands that try to leave the workspace", async () => {
