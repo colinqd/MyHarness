@@ -169,7 +169,7 @@ export class SessionStore {
     const temporaryPath = `${path}.migrate-${randomBytes(4).toString("hex")}`;
     try {
       if (!existsSync(backupPath)) copyFileSync(path, backupPath);
-      const migrated = events.map((event) => JSON.stringify(event)).join("\\n") + "\\n";
+      const migrated = events.map((event) => JSON.stringify(event)).join("\n") + "\n";
       writeFileSync(temporaryPath, migrated, { flag: "wx" });
       renameSync(temporaryPath, path);
     } catch (error) {
