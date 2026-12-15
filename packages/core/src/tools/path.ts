@@ -72,7 +72,7 @@ export function isProtectedSafetyTarget(workspace: string, target: string): bool
   const root = normalizeWorkspace(workspace);
   const rel = relative(root, target).split(sep).join("/").toLowerCase();
   if (PROTECTED_SAFETY_FILES.has(rel)) return true;
-  return rel === ".harness/sessions" || rel.startsWith(".harness/sessions/");
+  return rel === ".harness/sessions" || rel.startsWith(".harness/sessions/") || rel === ".harness/audit" || rel.startsWith(".harness/audit/");
 }
 
 export function toDisplayPath(workspace: string, target: string): string {
