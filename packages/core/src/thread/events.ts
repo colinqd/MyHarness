@@ -33,6 +33,15 @@ export interface WorkspaceFallbackEvent extends ThreadEventBase {
   reason: string;
 }
 
+export interface WorkspaceSnapshotEvent extends ThreadEventBase {
+  type: "workspace_snapshot";
+  sourceWorkspace: string;
+  sourceCommit: string;
+  changedFiles: number;
+  untrackedFiles: number;
+  snapshotHash: string;
+}
+
 export interface WaitingEvent extends ThreadEventBase {
   type: "waiting";
   reason: string;
@@ -145,6 +154,7 @@ export type ThreadEvent =
   | ThreadStartEvent
   | TaskEvent
   | WorkspaceFallbackEvent
+  | WorkspaceSnapshotEvent
   | WaitingEvent
   | RunStartedEvent
   | WakeEvent
@@ -175,6 +185,7 @@ const EVENT_TYPES = new Set<string>([
   "thread",
   "task",
   "workspace_fallback",
+  "workspace_snapshot",
   "waiting",
   "run_started",
   "wake",
