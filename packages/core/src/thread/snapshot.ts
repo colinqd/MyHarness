@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { HarnessError } from "../errors.js";
@@ -25,7 +25,7 @@ function git(cwd: string, args: string[], input?: string): string {
     ...(input !== undefined ? { input } : {}),
   });
   if (result.error || result.status !== 0) {
-    const detail = result.error?.message ?? (result.stderr || "").trim() || `exit ${result.status ?? "?"}`;
+    const detail = result.error?.message ?? ((result.stderr || "").trim() || `exit ${result.status ?? "?"}`);
     throw new HarnessError(`workspace snapshot git ${args[0]} failed: ${detail}`, "workspace_snapshot");
   }
   return result.stdout ?? "";
@@ -119,4 +119,3 @@ function requireReadFile(path: string): Buffer {
   return readFileSync(path);
 }
 
-import { readFileSync } from "node:fs";
