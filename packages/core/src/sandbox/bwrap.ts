@@ -103,7 +103,7 @@ export class BwrapBackend implements SandboxBackend {
           exitCode: code, stdout: out.text, stderr: err.text, durationMs: Math.round(performance.now() - startedAt),
           timedOut, aborted, truncated: stdout.totalBytes > this.maxOutputBytes || stderr.totalBytes > this.maxOutputBytes,
           spillPaths: { ...(out.path ? { stdout: out.path } : {}), ...(err.path ? { stderr: err.path } : {}) },
-          ...(child.pid !== undefined ? { pid: child.pid } : {}), killedTree, networkEnforced: request.network === "deny",
+          ...(child.pid !== undefined ? { pid: child.pid } : {}), killedTree, networkEnforced: request.network === "deny" && error === undefined,
         });
       };
       const killTree = (): void => {

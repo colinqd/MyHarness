@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { inspectBashCommand } from "../tools/bash-guard.js";
@@ -197,14 +197,16 @@ if (-not (Test-Path -LiteralPath $assemblyPath)) { throw 'Job Object runner asse
   async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
     if (!WindowsJobObjectBackend.isAvailable(this.powershellPath)) throw new SandboxPolicyError("Windows PowerShell is unavailable; refusing host execution");
     if (request.signal?.aborted) return emptyResult(performance.now(), true);
-    const runnerAssembly = WindowsJobObjectBackend.loadRunnerAssembly(this.powershellPath);
-    const startedAt = performance.now();
-    if (request.signal?.aborted) return emptyResult(startedAt, true);
+    const requestStartedAt = performance.now();
+    if (request.signal?.aborted) return emptyResult(requestStartedAt, true);
     const cwd = resolveWorkspacePath(this.workspace, request.cwd ?? ".");
-    if (!existsSync(cwd)) throw new SandboxViolationError("sandbox cwd does not exist");
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new SandboxViolationError("sandbox cwd is not a directory");
     const check = inspectBashCommand(request.command, this.workspace);
     if (!check.ok) throw new SandboxViolationError(`command rejected: ${check.reason ?? "static guard"}`);
     const env = this.buildEnv(request.env);
+    const runnerAssembly = WindowsJobObjectBackend.loadRunnerAssembly(this.powershellPath);
+    const startedAt = performance.now();
+    if (request.signal?.aborted) return emptyResult(startedAt, true);
     const command64 = Buffer.from(request.command, "utf8").toString("base64");
     const cwd64 = Buffer.from(cwd, "utf8").toString("base64");
     const assembly64 = Buffer.from(runnerAssembly, "utf8").toString("base64");

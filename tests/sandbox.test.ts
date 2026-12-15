@@ -203,7 +203,7 @@ describe.skipIf(!canRunBwrap)("Linux bubblewrap backend", () => {
       const namespaceNames = ["mnt", "pid", "net", "user"] as const;
       const hostNamespaces = Object.fromEntries(namespaceNames.map((name) => [name, readlinkSync(`/proc/self/ns/${name}`)]));
       const command = `node -e "const fs=require('node:fs'); fs.writeFileSync('inside.txt','workspace-ok'); let hidden=false; try { fs.readFileSync('${secret}') } catch { hidden=true }; const namespaces=Object.fromEntries(['mnt','pid','net','user'].map(name=>[name,fs.readlinkSync('/proc/self/ns/'+name)])); process.stdout.write(JSON.stringify({hidden,namespaces}))"`;
-      const result = await backend.exec({ command, network: "deny", timeoutMs: 10_000 });
+      const result = await new SandboxManager(backend).exec({ command, network: "deny", minimumEnforcement: "full", timeoutMs: 10_000 });
       expect(result.exitCode).toBe(0);
       const observed = JSON.parse(result.stdout.trim()) as { hidden: boolean; namespaces: Record<(typeof namespaceNames)[number], string> };
       expect(observed.hidden).toBe(true);
@@ -224,6 +224,7 @@ describe.skipIf(!canRunWindowsJob)("Windows Job Object backend", () => {
     const workspace = createWorkspace();
     try {
       const backend = new WindowsJobObjectBackend({ workspace: workspace.dir });
+      await expect(new SandboxManager(backend).exec({ command: "echo blocked", network: "deny", minimumEnforcement: "full" })).rejects.toMatchObject({ code: "sandbox_policy" });
       const result = await backend.exec({ command: "echo job-object-ok", timeoutMs: 15_000 });
       expect(result.exitCode, JSON.stringify({ stderr: result.stderr, stdout: result.stdout, timedOut: result.timedOut, killedTree: result.killedTree })).toBe(0);
       expect(result.stdout.trim()).toBe("job-object-ok");
