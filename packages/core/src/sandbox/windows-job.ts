@@ -96,7 +96,13 @@ public static class HarnessJobRunner {
         TerminateProcess(pi.hProcess, 125);
         return error;
       }
-      uint waitResult = WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+      uint waitResult = WaitForSingleObject(pi.hProcess, 10000);
+      if (waitResult == 0x00000102) {
+        TerminateProcess(pi.hProcess, 124);
+        WaitForSingleObject(pi.hProcess, 5000);
+        return 124; // Child did not exit within the bounded supervisor wait.
+      }
+      if (waitResult != 0) return Marshal.GetLastWin32Error();
       uint exitCode;
       if (!GetExitCodeProcess(pi.hProcess, out exitCode)) return Marshal.GetLastWin32Error();
       return unchecked((int)exitCode);
