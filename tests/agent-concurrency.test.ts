@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   Agent,
@@ -7,6 +6,7 @@ import {
   SessionStore,
   ToolRegistry,
   createDefaultPolicy,
+  createDefaultRegistry,
   type ToolDefinition,
 } from "@harness/core";
 import { createWorkspace, testConfig, type TestWorkspace } from "./helpers.js";
@@ -16,12 +16,13 @@ function makeTool(
   risk: "low" | "medium",
   capabilities: Array<"fs.read" | "fs.write">,
   idempotent: boolean,
+  inputSchema: ToolDefinition<unknown>["inputSchema"],
   execute: () => Promise<{ content: string }>,
-): ToolDefinition<Record<string, never>> {
+): ToolDefinition<unknown> {
   return {
     name,
     description: name,
-    inputSchema: z.object({}),
+    inputSchema,
     risk,
     capabilities,
     idempotent,
@@ -42,8 +43,11 @@ describe("agent tool concurrency", () => {
     let maxActiveWrites = 0;
 
     const registry = new ToolRegistry();
+    const builtins = createDefaultRegistry();
+    const readSchema = builtins.get("read")!.inputSchema;
+    const writeSchema = builtins.get("write")!.inputSchema;
     for (const name of ["read-one", "read-two"]) {
-      registry.register(makeTool(name, "low", ["fs.read"], true, async () => {
+      registry.register(makeTool(name, "low", ["fs.read"], true, readSchema, async () => {
         activeReads += 1;
         maxActiveReads = Math.max(maxActiveReads, activeReads);
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -52,7 +56,7 @@ describe("agent tool concurrency", () => {
       }));
     }
     for (const name of ["write-one", "write-two"]) {
-      registry.register(makeTool(name, "medium", ["fs.write"], false, async () => {
+      registry.register(makeTool(name, "medium", ["fs.write"], false, writeSchema, async () => {
         activeWrites += 1;
         maxActiveWrites = Math.max(maxActiveWrites, activeWrites);
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -73,10 +77,10 @@ describe("agent tool concurrency", () => {
           message: {
             role: "assistant",
             content: [
-              { type: "tool_call", id: "r1", name: "read-one", input: {} },
-              { type: "tool_call", id: "r2", name: "read-two", input: {} },
-              { type: "tool_call", id: "w1", name: "write-one", input: {} },
-              { type: "tool_call", id: "w2", name: "write-two", input: {} },
+              { type: "tool_call", id: "r1", name: "read-one", input: { path: "read-one.txt" } },
+              { type: "tool_call", id: "r2", name: "read-two", input: { path: "read-two.txt" } },
+              { type: "tool_call", id: "w1", name: "write-one", input: { path: "write-one.txt", content: "x" } },
+              { type: "tool_call", id: "w2", name: "write-two", input: { path: "write-two.txt", content: "x" } },
             ],
           },
         },
