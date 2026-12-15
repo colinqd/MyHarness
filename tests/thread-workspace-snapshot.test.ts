@@ -21,6 +21,7 @@ function initRepository(root: string): void {
 
 describe("thread workspace snapshots", () => {
   let workspace: TestWorkspace;
+  let outsideWorkspace: TestWorkspace | undefined;
   let worktreePaths: string[] = [];
 
   afterEach(() => {
@@ -28,6 +29,8 @@ describe("thread workspace snapshots", () => {
       try { execFileSync("git", ["worktree", "remove", "--force", path], { cwd: workspace.dir, stdio: "ignore" }); } catch { /* already removed */ }
     }
     worktreePaths = [];
+    outsideWorkspace?.cleanup();
+    outsideWorkspace = undefined;
     workspace.cleanup();
   });
 
@@ -73,18 +76,21 @@ describe("thread workspace snapshots", () => {
 
     const movedDir = join(workspace.dir, "real-nested");
     renameSync(originalDir, movedDir);
+    outsideWorkspace = createWorkspace();
+    writeFileSync(join(outsideWorkspace.dir, "tracked.txt"), "outside original\n", "utf8");
     try {
-      symlinkSync(movedDir, originalDir, process.platform === "win32" ? "junction" : "dir");
+      symlinkSync(outsideWorkspace.dir, originalDir, process.platform === "win32" ? "junction" : "dir");
     } catch {
       // Some Windows runners disallow creating symlinks; the Linux matrix exercises this case.
       return;
     }
 
+    writeFileSync(join(originalDir, "tracked.txt"), "outside modified through link\n", "utf8");
     const runtime = new ThreadRuntime({ workspaceRoot: workspace.dir });
     const thread = runtime.createThread({ title: "symlink path rejection", task });
     expect(thread.startEvent()?.workspaceKind).toBe("directory");
     expect(thread.events.find((event) => event.type === "workspace_fallback")?.type).toBe("workspace_fallback");
-    expect(readFileSync(join(movedDir, "tracked.txt"), "utf8")).toBe("safe content\n");
+    expect(readFileSync(join(outsideWorkspace.dir, "tracked.txt"), "utf8")).toBe("outside modified through link\n");
   });
 
   it("snapshots a parent thread's dirty state into its child instead of using root HEAD", () => {
