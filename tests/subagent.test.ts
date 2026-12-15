@@ -300,6 +300,7 @@ describe("subagents", () => {
     const off = await offPool.spawn({ task: "write a file", done_criteria: ["file exists"] }, { parentDepth: 0 });
     expect(off.failed).toBe(false);
     expect(existsSync(join(workspace.dir, "subagent-off.txt"))).toBe(true);
+    expect(existsSync(join(workspace.dir, ".harness", "audit", "permissions.jsonl"))).toBe(true);
     const offPermission = sessionStore
       .resume(off.childSessionId)
       .events.find((event) => event.type === "permission");
