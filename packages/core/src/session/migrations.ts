@@ -1,7 +1,6 @@
 import { HarnessError } from "../errors.js";
 import {
   SESSION_FORMAT_VERSION,
-  type AssistantMessageEvent,
   type SafetyModeChangedEvent,
   type SessionEvent,
   type SessionStartEvent,
@@ -24,13 +23,14 @@ function migrateV0ToV1(events: SessionEvent[]): SessionEvent[] {
   for (let index = 0; index < migrated.length; index += 1) {
     const event = migrated[index]!;
     if (event.type === "assistant_message" && event.usage) {
-      const assistant = event as AssistantMessageEvent;
+      const usage = event.usage;
       migrated[index] = {
-        ...assistant,
+        ...event,
         usage: {
-          ...assistant.usage,
-          cacheReadTokens: assistant.usage.cacheReadTokens ?? 0,
-          cacheWriteTokens: assistant.usage.cacheWriteTokens ?? 0,
+          inputTokens: usage.inputTokens ?? 0,
+          outputTokens: usage.outputTokens ?? 0,
+          cacheReadTokens: usage.cacheReadTokens ?? 0,
+          cacheWriteTokens: usage.cacheWriteTokens ?? 0,
         },
       };
     } else if (event.type === "safety_mode_changed") {
