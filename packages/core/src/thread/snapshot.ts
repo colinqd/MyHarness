@@ -170,6 +170,9 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
     const targetPath = resolve(target, ...parts);
     assertWithin(sourceRoot, sourcePath, path, "source path");
     assertWithin(target, targetPath, path, "destination path");
+    assertSafeParents(sourceRoot, parts, path, "source path");
+    assertSafeParents(target, parts, path, "destination path");
+    assertSafeTargetLeaf(targetPath, path);
     const size = writeSnapshotFile(sourcePath, targetPath, path, hash);
     totalBytes += size;
     if (totalBytes > MAX_TOTAL_SNAPSHOT_BYTES) {
