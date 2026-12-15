@@ -109,6 +109,7 @@ public static class HarnessJobRunner {
  * filesystem access or network access and is not a replacement for Windows Sandbox/AppContainer.
  */
 export class WindowsJobObjectBackend implements SandboxBackend {
+  private static defaultAvailability: boolean | undefined;
   readonly name = "windows-job-object";
   readonly capabilities: SandboxCapabilities = {
     fsBoundary: "workspace-realpath",
@@ -141,8 +142,11 @@ export class WindowsJobObjectBackend implements SandboxBackend {
 
   static isAvailable(path?: string): boolean {
     if (process.platform !== "win32") return false;
+    if (!path && this.defaultAvailability !== undefined) return this.defaultAvailability;
     const executable = path ?? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    return existsSync(executable) && spawnSync(executable, ["-NoProfile", "-NonInteractive", "-Command", "exit 0"], { windowsHide: true, stdio: "ignore", timeout: 5_000 }).status === 0;
+    const available = existsSync(executable) && spawnSync(executable, ["-NoProfile", "-NonInteractive", "-Command", "exit 0"], { windowsHide: true, stdio: "ignore", timeout: 5_000 }).status === 0;
+    if (!path) this.defaultAvailability = available;
+    return available;
   }
 
   async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {

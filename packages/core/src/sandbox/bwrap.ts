@@ -23,6 +23,7 @@ const DEFAULT_CAPTURE_BYTES = 4 * 1024 * 1024;
 
 /** Linux bubblewrap namespace backend; this is not a VM or a claim of escape-proof execution. */
 export class BwrapBackend implements SandboxBackend {
+  private static defaultAvailability: boolean | undefined;
   readonly name = "linux-bwrap";
   readonly capabilities: SandboxCapabilities = {
     fsBoundary: "mount-namespace",
@@ -56,8 +57,12 @@ export class BwrapBackend implements SandboxBackend {
 
   static isAvailable(executable = "bwrap"): boolean {
     if (process.platform !== "linux") return false;
-    try { return spawnSync(executable, ["--version"], { encoding: "utf8", timeout: 3_000 }).status === 0; }
-    catch { return false; }
+    if (executable === "bwrap" && this.defaultAvailability !== undefined) return this.defaultAvailability;
+    let available = false;
+    try { available = spawnSync(executable, ["--version"], { encoding: "utf8", timeout: 3_000 }).status === 0; }
+    catch { available = false; }
+    if (executable === "bwrap") this.defaultAvailability = available;
+    return available;
   }
 
   async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
