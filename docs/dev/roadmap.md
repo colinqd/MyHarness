@@ -14,6 +14,15 @@
 
 后续 M2 OS 沙箱交付已在独立 PR 中完成：Linux bwrap namespace 隔离、Windows Job Object partial 后端、能力门禁/失败关闭、跨平台 CI 与边界测试。Windows 文件系统/网络隔离仍未实现；本次不宣称 Windows 提供完整安全沙箱。
 
+## 2026-12-15 — Session schema migration
+
+- Add a sequential session event migration registry.
+- Resume migrates unversioned/v0 session logs to v1, normalizing legacy usage counters and safety-mode provenance.
+- Migration preserves the original JSONL in a versioned backup, writes a temporary file, then atomically replaces the active log.
+- If malformed lines exist, migration is applied in memory only; the source file is left untouched.
+- Future unsupported format versions fail closed rather than being interpreted as the current schema.
+- Linux and Windows CI cover migration, backup preservation, and future-version rejection.
+
 ## M0 — 可运行骨架（已完成，2026-12-12）
 
 **目标**：一次用户请求能经过模型、工具、权限、日志完整跑通，并能在无网络/无密钥环境验证。
@@ -98,7 +107,8 @@ pnpm test   # 47 tests
 - 权限规则持久化 + 审计 sink；审批超时策略；会话级信任。
 - 只读工具并行；写工具/bash 串行；事件顺序稳定。
 - 工作区快照：fork/回放可复现文件状态；overflow 清理策略。
-- 会话 schema 迁移器；日志压缩/归档；多代理写入冲突检测与预算传播。
+- **已完成**：会话 schema 迁移器（legacy v0 → v1，原文件备份、原子替换、未来版本拒绝）。
+- **仍待完成**：日志压缩/归档；多代理写入冲突检测与预算传播。
 
 **边界与风险**：
 
