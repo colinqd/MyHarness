@@ -4,8 +4,8 @@
 
 本地优先的终端编码代理骨架：**一次请求 → 模型 → 工具 → 权限 → 可恢复的事件日志**。M0/M0.5 用 TypeScript + Node 24 + pnpm workspace 实现，目标是先把“可信的一轮”和“可控的执行后端”跑通，再逐步加流式、硬隔离、扩展与编排。
 
-- 当前状态：**M0（骨架）/ M0.5（执行后端）已落地**，并补齐 L2 子代理、L3 队长/船员、L5 指令分层、L4 变更门禁、L6 自动化这几层
-- 测试：285 个离线测试，不需要网络或 API key（demo 默认 mock）
+- 当前状态：**M0 / M0.5 已落地；M2 OS 沙箱执行后端已实现**（Linux bwrap namespace；Windows Job Object 进程/资源隔离为 partial），并补齐 L2 子代理、L3 队长/船员、L5 指令分层、L4 变更门禁、L6 自动化
+- 测试：离线测试与 Node 22/24 CI；Windows Node 24 另跑沙箱/工具集成测试（demo 默认 mock）
 - 运行时依赖：仅 `zod`
 - 文档：[docs/README.md](docs/README.md)
 
@@ -222,7 +222,7 @@ npx --yes pnpm@10.18.3 demo
 | 工具：read / write / edit / list / glob / bash | ✅ |
 | 路径守卫（工作区边界、符号链接、绝对路径） | ✅ |
 | bash 静态守卫（cwd 固定、拒绝绝对路径、父目录穿越、破坏性命令） | ✅（不是沙箱） |
-| SandboxBackend：Linux bwrap namespace / Windows Job Object / 能力策略门禁 | 🚧 M2；Linux namespace 隔离，Windows 进程资源隔离（partial） |
+| SandboxBackend：Linux bwrap namespace / Windows Job Object / 能力策略门禁 | ✅ M2 OS 执行后端；Windows 为 partial |
 | 权限：allow / ask / deny、审批接口、审计事件 | ✅ |
 | 会话：append-only JSONL、恢复、fork、token 用量 | ✅ |
 | 上下文：token 预算、微压缩、阈值压缩、大输出落盘 | ✅ |
@@ -243,7 +243,8 @@ npx --yes pnpm@10.18.3 demo
 | 指令分层（L5）：会话/AGENTS.md/规则/全局、预算截断、技能索引 | ✅ 库 + Agent 循环 + `harness instructions` |
 | 变更门禁（L4）：sha/检查/批准令牌/fast-forward、可插拔远端 | ✅ 本地 + GitHub 适配器（REST v3，fake-fetch 测试） |
 | 自动化（L6）：间隔/每日、文件持久化、重叠跳过、停机补偿、常驻 daemon、服务定义生成 | ✅ 库 + `harness auto` |
-| OS 沙箱 / UI / 云端机器 / Slack·Linear | 🚧 见 [capy-parity](docs/architecture/capy-parity.md) |
+| OS 沙箱（Linux bwrap / Windows Job Object partial） | ✅ M2 执行后端；Windows 无文件/网络隔离 |
+| UI / 云端机器 / Slack·Linear | 🚧 见 [capy-parity](docs/architecture/capy-parity.md) |
 
 ## 架构一图
 
@@ -256,7 +257,7 @@ flowchart LR
   AGENT --> SESS["Session\nJSONL 事件"]
   AGENT --> PROV["Provider\nOpenAI / Mock"]
   REG --> TOOLS["read/write/edit/list/glob/bash"]
-  AGENT --> SBOX["SandboxBackend\nrestricted-direct"]
+  AGENT --> SBOX["SandboxBackend\nbwrap / Job Object / restricted-direct"]
   SESS --> FS[".harness/sessions + overflow"]
 ```
 
@@ -318,7 +319,7 @@ docs/      architecture / dev / decisions
 
 M0 证明的是“循环与记录可信”，M0.5 证明的是“执行后端可替换、进程可控”，都不是“功能齐全”：
 
-- Linux 在 bubblewrap 可用时自动选择 namespace 后端；Windows 在 PowerShell 可用时使用 Job Object 限制进程数、内存和 CPU 时间，但文件系统/网络仍为 partial。strict 模式要求 full enforcement，否则拒绝执行。
+- Linux 在 bubblewrap 可用时自动选择 namespace 后端；Windows 在 PowerShell 可用时使用 Job Object 限制进程数、单进程内存和 Job CPU 时间，但文件系统/网络隔离未实现，能力为 partial。strict 模式要求 full enforcement，否则拒绝执行。
 - 没有多 provider 路由与成本上限；429/5xx/网络错误会自动重试 3 次（见 [providers](docs/architecture/providers.md) §4），耗尽后 turn 失败。
 - 流式默认开启，`--no-stream` 关闭；断流不续传，只保留已收到的文本。
 - 没有 hook、插件、技能包；扩展需要编译期注册。

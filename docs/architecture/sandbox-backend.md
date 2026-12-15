@@ -1,12 +1,13 @@
 # 执行后端与沙箱边界
 
-> 状态：M0.5 已实现 `SandboxBackend` 接口与 `restricted-direct` 后端；硬隔离（OS 沙箱/容器）尚未在 Windows 本机落地，计划在 Linux/CI 上实现。ADR：[ADR-0005](../decisions/ADR-0005-sandbox-backend.md)。
+> 状态：M0.5 的 `restricted-direct` 与 M2 OS 执行后端已实现。Linux 使用 bubblewrap namespace/mount 隔离；Windows 使用 Job Object 做进程与资源约束（能力为 partial，不提供文件系统/网络隔离）。ADR：[ADR-0005](../decisions/ADR-0005-sandbox-backend.md)。
 
 ## 1. 结论先行
 
 - 本机是 **Windows 10 LTSC 1809（10.0.17763）**，没有 Docker、没有 `wsl.exe`、没有 hypervisor。Docker Desktop 最低要求 Win10 2004+，WSL2 要求 1903+，这台机器装不上。
 - 因此 M0.5 采用 **受限直跑 + 可插拔 `SandboxBackend` 接口**：工作区 realpath 校验、静态命令守卫、进程树回收、环境白名单、输出预算与落盘、AbortSignal 取消。
-- 这是**策略/进程边界，不是安全沙箱**。硬隔离放到 Linux/CI（bwrap/firejail 或容器），Windows 上诚实标注 `enforcement: "partial"`。
+- Linux 在 bubblewrap 可用时使用 user/mount/PID/IPC/UTS namespace，workspace 是唯一项目可写目录；请求网络拒绝时启用 network namespace。能力标记为 `full`，但不等同 VM，也不宣称绝对防逃逸。
+- Windows 在 PowerShell 可用时使用 Job Object 限制进程数、单进程内存与 Job CPU 时间，并通过 kill-on-job-close 清理进程树。它仍是 `partial`：不提供受限令牌/AppContainer、文件系统 ACL 或网络隔离；strict 模式会拒绝该后端。
 - bash 工具已经改走接口；未来换后端不需要改工具或 Agent。
 
 ## 2. 威胁模型与本机约束
@@ -27,10 +28,10 @@ Windows 10 LTSC 1809 (10.0.17763)
   ├─ Docker Desktop: 需要 Win10 2004+ → 不可用
   ├─ WSL2: 需要 1903+ 且开启虚拟化 → 不可用
   ├─ Hyper-V: 无 hypervisor → 不可用
-  └─ Job Object / 受限令牌: 可用，但需要额外实现与测试
+  └─ Job Object: 进程数/内存/CPU 限制已实现；受限令牌、ACL、AppContainer 未实现
 ```
 
-M0.5 没有用 Job Object 做强制隔离；它是一个后续可加的 Windows 原生后端，不应该在 PoC 里假装已经完成。
+M2 已加入 Windows Job Object 后端，但它只负责进程生命周期与资源限制，不提供文件系统或网络隔离，不能当作 hostile-code 安全边界。
 
 ## 3. 三条路径对比
 
@@ -78,7 +79,8 @@ interface SandboxExecRequest {
   cwd?: string;                 // 默认 workspace；spawn 前 realpath 校验
   timeoutMs?: number;
   env?: Record<string, string>; // 仅显式追加，默认只传白名单
-  network?: "allow" | "deny";   // 请求；restricted-direct 无法强制
+  network?: "allow" | "deny";   // 请求；只有支持 namespace 的后端才能强制拒绝
+  minimumEnforcement?: "full" | "partial" | "none";
   signal?: AbortSignal;
   overflowDir?: string;
   label?: string;
@@ -95,15 +97,16 @@ interface SandboxExecResult {
   spillPaths: { stdout?: string; stderr?: string };
   pid?: number;
   killedTree: boolean;
-  networkEnforced: boolean;     // restricted-direct 恒为 false
+  networkEnforced: boolean;     // 仅在执行时确实启用 network namespace 才为 true
 }
 
 interface SandboxCapabilities {
-  fsBoundary: "workspace-realpath" | "none";
+  fsBoundary: "workspace-realpath" | "mount-namespace" | "acl" | "none";
   processTreeKill: boolean;
   envWhitelist: boolean;
   network: "none" | "proxy" | "namespace";
   enforcement: "full" | "partial" | "none";
+  resourceLimits?: "none" | "rlimit" | "job-object" | "cgroup";
 }
 ```
 
@@ -209,8 +212,8 @@ POC OK
 
 1. **M0.5（本任务）**：接口 + restricted-direct + bash 接入 + PoC。
 2. **M1**：网络请求显式化（bash 默认 `deny`？）、env 规则、spill 清理、审批展示 sandbox 能力。
-3. **M2（Linux/CI）**：`BwrapBackend`（bwrap + bind mount + `--unshare-net` + seccomp）或 `ContainerBackend`；`enforcement` 上报 full/partial；请求硬隔离但后端不可用 → deny，不静默降级。
-4. **M2（Windows）**：评估 Job Object + 受限令牌 + ACL 的 `WindowsJobBackend`；只做进程/资源边界，文件/网络仍需别的机制。
+3. **M2（Linux/CI，已实现）**：`BwrapBackend` 使用 bubblewrap + namespace + bind mount + 可选 `--unshare-net`，并通过 rlimit 约束 CPU/虚拟内存/进程数；当前未实现 seccomp/cgroup。请求硬隔离但后端不可用 → deny，不静默降级。
+4. **M2（Windows，已实现 partial）**：`WindowsJobObjectBackend` 在恢复进程前分配 Job Object，限制进程数、单进程内存与 Job CPU 时间，并使用 kill-on-job-close；受限令牌、ACL/AppContainer 与网络隔离仍未实现。
 5. **M3+**：容器镜像签名/供应链、网络代理白名单、审计把 backend/capabilities 写进每个 tool_result。
 
 
@@ -225,7 +228,7 @@ POC OK
 - Linux 的 `full` 表示实际启用了内核 namespace 与挂载隔离，不代表虚拟机级隔离或绝对防逃逸。
 - rlimit 的虚拟内存限制不是 cgroup 内存/磁盘配额；当前不宣称具备磁盘配额或 seccomp 策略。
 - 运行时依赖目录按只读方式暴露；宿主机其他个人目录与 workspace 外路径不挂载。
-- Windows 目前仍是 `restricted-direct`，enforcement 为 `partial`；尚未完成 Job Object、受限令牌和 ACL 后端。strict 模式因此会拒绝在 Windows partial 后端执行 bash。
+- Windows 默认选择 `WindowsJobObjectBackend`（PowerShell 可用时），能力为 `partial`；Job Object 约束进程树与资源，但尚无受限令牌、AppContainer、文件系统 ACL 或网络隔离。strict 模式会拒绝在 Windows partial 后端执行 bash。
 - 生产部署必须验证内核 user namespace、bubblewrap 安装与启动权限；不可用时不会静默降级。
 
 

@@ -42,8 +42,9 @@ bash 工具需要执行模型生成的命令。M0 直接在 `child_process.spawn
 ## 决定
 
 1. 在 core 中引入 **`SandboxBackend` 接口**（exec + capabilities + enforcement 上报），bash 工具只依赖接口。
-2. 本机/Windows 默认使用 **`RestrictedDirectBackend`**，如实上报 `enforcement: "partial"` 与 `network: "none"`。
-3. **硬隔离不在 Windows 本机假装实现**；在 Linux/CI 上新增 bwrap 或容器后端，要求上报 `full`/`partial`；请求硬隔离但后端不可用时 **deny**，不静默降级。
+2. Linux 在 bubblewrap 可用时默认使用 **`BwrapBackend`**；Windows 在 PowerShell 可用时默认使用 **`WindowsJobObjectBackend`**，否则回退到 `RestrictedDirectBackend`。各后端必须如实上报能力。
+3. Linux bwrap 使用 user/mount/PID/IPC/UTS namespace、只读系统挂载、独立 workspace、可选 network namespace 与 rlimit；Windows Job Object 仅限制进程数、单进程内存与 Job CPU 时间，能力为 `partial`，不声称文件系统/网络隔离。
+4. strict 模式要求 `enforcement: "full"` 且支持网络拒绝；不满足或强隔离后端不可用时 **deny**，不静默降级。
 4. 受限直跑必须做到：cwd realpath、命令守卫、`taskkill /T /F` 或进程组 kill、64KB 输出截断 + 落盘、env 白名单、AbortSignal。
 5. 网络参数是**请求**，不是强制；结果里用 `networkEnforced: false` 明示。
 
@@ -57,7 +58,7 @@ bash 工具需要执行模型生成的命令。M0 直接在 `child_process.spawn
 
 负面：
 
-- Windows 上仍然不是安全边界；解释器、网络、守护进程都能绕过。
+- Windows Job Object 只提供进程与资源约束；没有受限令牌、AppContainer、文件系统 ACL 或网络隔离，仍不是 hostile-code 安全边界。
 - env 白名单可能破坏依赖 `NODE_OPTIONS`/`GIT_*`/代理变量的命令。
 - `taskkill` 是平台相关的外部命令；极少数情况下无法回收脱离进程树的进程。
 - 输出 spill 会增加 `.harness/overflow` 的体积，需要清理策略。
@@ -72,7 +73,7 @@ bash 工具需要执行模型生成的命令。M0 直接在 `child_process.spawn
 ## 复审条件
 
 - Linux/CI 引入 bwrap/容器后，需要重新评估默认后端与 `enforcement` 语义。
-- Windows 上实现 Job Object/受限令牌后，可把 `processTreeKill`/`enforcement` 提升，但仍不等于文件/网络隔离。
+- Windows 若后续加入受限令牌/AppContainer、文件系统 ACL 与网络隔离，并通过逃逸测试，才可重新评估其隔离等级；Job Object 本身仍只是 partial。
 - 如果网络策略成为默认拒绝，`network` 必须从“请求”变为“强制”，并新增拒绝测试。
 
 
@@ -82,7 +83,7 @@ Linux 首选 bubblewrap。后端使用 mount/user/PID/IPC/UTS namespace，将 wo
 
 `SandboxManager` 在调用后端前核对请求的最低隔离等级和网络能力。strict bash 要求 `enforcement: full` 且必须能够强制网络拒绝；不满足时返回策略拒绝，禁止静默降级。
 
-Windows 当前仍为 `restricted-direct / partial`。Job Object、受限令牌及 ACL 的真实集成需要 Windows 原生实现与 Windows runner/实机测试，不能将 taskkill 或普通 ACL 文档描述成完整沙箱。Linux namespace 隔离也不是 VM，仍需持续进行内核与逃逸安全评估。
+Windows M2 已实现 Job Object 进程控制：以 suspended 创建进程，分配 Job Object 后再恢复；约束 active-process count、单进程内存与 Job CPU 时间，并使用 kill-on-job-close 清理进程树。能力仍为 `partial`，未实现受限令牌/AppContainer、文件系统 ACL 或网络隔离；strict 模式拒绝在该后端执行。Linux bwrap 的 namespace 隔离也不是 VM，当前未实现 seccomp/cgroup，仍需持续进行内核与逃逸安全评估。
 
 
 Windows M2 adds a Job Object process-control backend using suspended process creation followed by Job Object assignment before resume. It enforces active-process count, process memory and job CPU time, and uses kill-on-job-close for cleanup. Its capability remains `partial`: no restricted token/AppContainer, filesystem ACL boundary or network isolation is claimed. A full Windows hostile-code boundary remains outside this implementation and requires a supported Windows Sandbox/Hyper-V/AppContainer deployment target.

@@ -1,6 +1,6 @@
 # 路线图
 
-> 版本按里程碑推进，每个里程碑必须有可运行的验收，而不是功能清单。当前：**M0 / M0.5 已完成；M2 OS 沙箱实施中**。
+> 版本按里程碑推进，每个里程碑必须有可运行的验收，而不是功能清单。当前：**M0 / M0.5 已完成；M2 OS 沙箱执行后端已实现并通过跨平台 CI；M2 其余安全与并发工作仍在路线图中**。
 
 ## 2026-12-15 — 五阶段加固实施记录
 
@@ -12,7 +12,7 @@
 - **阶段 4（多代理）**：父级取消信号在子代理仍排队时会移除排队任务，避免取消后任务稍后才启动。
 - **阶段 5（验收与产品化）**：CI 覆盖 Node 22/24，加入测试代码 TypeScript typecheck，并为同一工作流启用并发取消。
 
-本轮不把 Linux bwrap/容器或 Windows Job Object 视为已交付。真正的内核级隔离仍是 M2 的独立交付项，需要在对应操作系统运行环境中进行逃逸测试。
+后续 M2 OS 沙箱交付已在独立 PR 中完成：Linux bwrap namespace 隔离、Windows Job Object partial 后端、能力门禁/失败关闭、跨平台 CI 与边界测试。Windows 文件系统/网络隔离仍未实现；本次不宣称 Windows 提供完整安全沙箱。
 
 ## M0 — 可运行骨架（已完成，2026-12-12）
 
@@ -78,21 +78,33 @@ pnpm test   # 47 tests
 
 **风险**：流式与事件日志的“完整消息”边界容易写错；重试可能重复执行非幂等工具（必须只重试 provider 调用，不重试工具）。
 
-## M2 — 安全与并发（实施中）
+## M2 — 安全与并发（OS 沙箱执行后端已交付；其余事项待续）
 
-**目标**：把“权限边界”升级为“安全边界”，并允许只读并发。
+**目标**：将 bash 执行从策略层升级到可声明能力、可失败关闭的 OS 执行后端，并为后续安全/并发工作建立边界。
 
-- 已新增 Linux bubblewrap 后端：mount/user/PID/IPC/UTS namespace、可选网络 namespace、只读系统挂载 + 独立可写 workspace、环境白名单与 rlimit。
-- 已新增 SandboxManager：按最低 enforcement 校验；strict bash 要求 full + 网络拒绝能力，不满足即 deny，不回退到 direct。
-- Agent 在 Linux 且 bwrap 可用时自动选择 bwrap；Windows 在 PowerShell 可用时自动选择 Job Object 后端，限制进程数、单进程内存与 Job CPU 时间，并在任务结束/取消时清理进程树。Windows 文件系统 ACL/网络隔离仍未实现，能力诚实标记为 partial。
+**本次 M2 OS 沙箱已交付**：
+
+- `SandboxManager`：按最低 `enforcement` 与网络能力做执行前检查；strict bash 要求 `full` + 可强制网络拒绝，不满足即 deny，不静默回退。
+- Linux `BwrapBackend`：bubblewrap user/mount/PID/IPC/UTS namespace；系统运行时只读挂载，workspace 独立可写，`/tmp` 独立 tmpfs；请求 `network: "deny"` 时启用 network namespace；环境白名单与 CPU/虚拟内存/进程数 rlimit。
+- Windows `WindowsJobObjectBackend`：恢复进程前分配 Job Object，限制进程数、单进程内存与 Job CPU 时间；kill-on-job-close 回收进程树。能力诚实标记为 `partial`，不宣称文件系统/网络隔离；strict 模式拒绝。
+- 默认后端选择：Linux bwrap 可用时选 bwrap；Windows PowerShell 可用时选 Job Object；不可用时回退到 `restricted-direct`，但 strict 策略仍拒绝 partial。
+- Windows runner 缓存编译后的 Job Object helper，避免每条命令重复编译；命令 timeout 不包含首次初始化编译时间。
+- 自动化验证：Linux 测试真实比较 host 与 sandbox 的 mount/PID/network/user namespace，并验证 workspace 写入与 host 临时文件不可见；Windows 测试真实执行命令并验证超时后子进程树被回收。
+- CI：Node 22/24 Linux 全量构建、类型检查、测试、打包与 E2E；Windows Node 24 构建、类型检查、sandbox 与工具集成测试。
+- 文档与 ADR 更新，明确 Linux/Windows 的实际能力与未实现边界。
+
+**M2 仍待完成（不属于本次 OS 沙箱交付）**：
+
 - 权限规则持久化 + 审计 sink；审批超时策略；会话级信任。
-- 只读工具并行；写工具/ bash 串行；事件顺序稳定。
+- 只读工具并行；写工具/bash 串行；事件顺序稳定。
 - 工作区快照：fork/回放可复现文件状态；overflow 清理策略。
-- 会话 schema 迁移器；日志压缩/归档。
+- 会话 schema 迁移器；日志压缩/归档；多代理写入冲突检测与预算传播。
 
-**验收**：越权命令在沙箱内失败且无法逃逸；并行读不改变事件语义；`fork` 后工作区可复现。
+**边界与风险**：
 
-**风险**：跨平台沙箱差异大；低权限账户会破坏工具链（git/npm 缓存权限）；并行引入竞态。
+- Linux `full` 表示 namespace/mount 执行隔离，不是 VM 或绝对防逃逸；当前没有 seccomp、cgroup、磁盘配额。
+- Windows Job Object 是进程/资源边界，不提供受限令牌/AppContainer、ACL 或网络隔离；不能用于把 hostile code 当成可信代码运行。
+- bubblewrap 依赖 Linux user namespace 与内核配置；后端不可启动时不静默降级。
 
 ## M3 — 扩展点
 
