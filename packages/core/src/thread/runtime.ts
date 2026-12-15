@@ -543,7 +543,7 @@ export class ThreadRuntime {
     return { path, kind: "directory", ...(reason ? { reason } : {}) };
   }
 
-    private assertNotArchived(thread: Thread): void {
+  private assertNotArchived(thread: Thread): void {
     if (thread.status === "archived") {
       throw new HarnessError(`thread is archived: ${thread.id}`, "thread_archived");
     }
