@@ -16,13 +16,14 @@ const MAX_SNAPSHOT_FILES = 2_000;
 const MAX_SINGLE_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TOTAL_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 
-function git(cwd: string, args: string[]): string {
+function git(cwd: string, args: string[], input?: string): string {
   const result = spawnSync("git", args, {
     cwd,
     encoding: "utf8",
     timeout: 30_000,
     maxBuffer: MAX_TOTAL_SNAPSHOT_BYTES + 20 * 1024 * 1024,
     windowsHide: true,
+    ...(input !== undefined ? { input } : {}),
   });
   if (result.error || result.status !== 0) {
     const detail = result.error?.message ?? ((result.stderr || "").trim() || `exit ${result.status ?? "?"}`);
@@ -108,6 +109,7 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   const sourceRoot = resolve(git(source, ["rev-parse", "--show-toplevel"]).trim());
   const target = resolve(targetWorkspace);
   const sourceCommit = git(sourceRoot, ["rev-parse", "HEAD"]).trim();
+  const stagedDiff = git(sourceRoot, ["diff", "--cached", "--binary", "HEAD"]);
   const diff = git(sourceRoot, ["diff", "--binary", "HEAD"]);
   const changed = git(sourceRoot, ["diff", "--no-renames", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
   const untracked = git(sourceRoot, ["ls-files", "--full-name", "--others", "--exclude-standard", "-z"])
@@ -122,7 +124,11 @@ export function captureWorkspaceSnapshot(sourceWorkspace: string, targetWorkspac
   const hash = createHash("sha256");
   hash.update(sourceCommit);
   hash.update("\0");
+  hash.update(stagedDiff);
+  hash.update("\\0working-tree\\0");
   hash.update(diff);
+  // Apply the source index separately so staged and unstaged state remains distinct.
+  if (stagedDiff !== "") git(target, ["apply", "--cached", "--binary", "-"], stagedDiff);
   let totalBytes = 0;
 
   // Copy tracked changes from the source working tree rather than relying on
